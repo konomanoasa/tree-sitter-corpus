@@ -1,0 +1,60 @@
+==================|
+A damaged CST row preserves the next row and the following S-expression case
+==================|
+===
+Rows
+:cst
+===
+x
+---
+0:0 - 0:1 (
+1:0 - 1:1 name: MISSING `m`
+===
+Symbols
+===
+y
+---
+(UNEXPECTED)
+
+---|
+
+(corpus
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      attribute: (attribute
+        name: (attribute_name))
+      (header_delimiter))
+    input: (input)
+    divider: (divider)
+    expected: (cst_output
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_cst_text))))
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        field: (field_name)
+        node: (node_type)
+        text: (source_text))))
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      (header_delimiter))
+    input: (input)
+    divider: (divider)
+    expected: (s_expression
+      type: (node_type))))

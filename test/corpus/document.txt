@@ -1,0 +1,17 @@
+==================
+Empty document
+==================
+
+---
+
+(corpus)
+
+==================
+Text before any case belongs to the preamble
+==================
+Corpus examples
+
+---
+
+(corpus
+  (preamble))
