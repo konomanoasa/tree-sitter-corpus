@@ -1,6 +1,6 @@
 {
   "name": "@konomanoasa/tree-sitter-corpus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tree-sitter grammar for Tree-sitter test corpus files.",
   "license": "MIT",
   "repository": "git+https://github.com/konomanoasa/tree-sitter-corpus.git",
