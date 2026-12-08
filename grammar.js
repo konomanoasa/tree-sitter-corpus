@@ -1,93 +1,77 @@
-const missingParts = [
-  "test_name",
-  "header_close",
-  "attribute_parameters",
-  "attribute_argument",
-  "attribute_close",
-  "divider",
-  "expected_output",
-  "node_type",
-  "node_close",
-  "field_child",
-  "position_separator",
-  "position_column",
-  "range_separator",
-  "end_position",
-  "cst_node",
-  "field_name",
-];
 const outcomes = ["invalid_syntax", "incomplete_syntax"];
+const missingParts = {
+  header_close: ["incomplete_syntax"],
+  divider: outcomes,
+  expected_output: outcomes,
+  node_type: outcomes,
+  node_close: outcomes,
+  field_child: outcomes,
+  position_separator: outcomes,
+  position_column: outcomes,
+  range_separator: outcomes,
+  end_position: outcomes,
+  cst_node: outcomes,
+  field_name: ["invalid_syntax"],
+};
+
+// An issue wraps its hidden source as syntax_issue > outcome > reason.
 const issueRules = {};
-for (const part of missingParts) {
-  for (const outcome of outcomes) {
-    const symbol = `_${outcome}_missing_${part}`;
-    issueRules[`${symbol}_reason`] = ($) =>
-      alias($[symbol], $[`missing_${part}`]);
-    issueRules[`${symbol}_outcome`] = ($) =>
-      alias($[`${symbol}_reason`], $[outcome]);
+const issueOutcomes = {};
+function defineIssue(name, reason, sources) {
+  issueOutcomes[name] = Object.keys(sources);
+  for (const [outcome, source] of Object.entries(sources)) {
+    const rule = `_${name}_${outcome}`;
+    issueRules[`${rule}_reason`] = ($) => alias($[source], $[reason]);
+    issueRules[rule] = ($) => alias($[`${rule}_reason`], $[outcome]);
   }
 }
-function defineIssue(part, outcome, reason, source) {
-  issueRules[`_${part}_source`] = source;
-  issueRules[`_${part}_reason`] = ($) => alias($[`_${part}_source`], $[reason]);
-  issueRules[`_${part}_outcome`] = ($) =>
-    alias($[`_${part}_reason`], $[outcome]);
+for (const [part, partOutcomes] of Object.entries(missingParts)) {
+  const name = `missing_${part}`;
+  defineIssue(
+    name,
+    name,
+    Object.fromEntries(
+      partOutcomes.map((outcome) => [outcome, `_${outcome}_${name}`]),
+    ),
+  );
 }
-defineIssue(
-  "output_fragment",
-  "invalid_syntax",
-  "unexpected_output",
-  ($) => $._output_fragment,
-);
-defineIssue(
-  "extra_expected_tree",
-  "invalid_syntax",
-  "extra_expected_tree",
-  ($) => $.s_expression,
-);
-defineIssue(
-  "child_symbol",
-  "invalid_syntax",
-  "unexpected_child_symbol",
-  ($) => $.node_type,
-);
-defineIssue("invalid_quote", "invalid_syntax", "unclosed_quoted_symbol", ($) =>
-  spelling($, $._invalid_quote),
-);
-defineIssue(
-  "incomplete_quote",
-  "incomplete_syntax",
-  "unclosed_quoted_symbol",
-  ($) => spelling($, $._incomplete_quote),
-);
-defineIssue(
-  "cst_text",
-  "invalid_syntax",
-  "invalid_cst_text",
-  ($) => $._cst_text,
-);
-defineIssue("decode", "invalid_syntax", "invalid_encoding", ($) => $._decode);
-defineIssue(
-  "invalid_source_text",
-  "invalid_syntax",
-  "unclosed_source_text",
-  ($) => spelling($, $._invalid_source_text),
-);
-defineIssue(
-  "incomplete_source_text",
-  "incomplete_syntax",
-  "unclosed_source_text",
-  ($) => spelling($, $._incomplete_source_text),
-);
-defineIssue("attr_tail", "invalid_syntax", "unexpected_attribute_text", ($) =>
-  spelling($, $._attr_tail),
-);
-defineIssue(
-  "stray_semicolon",
-  "invalid_syntax",
-  "unexpected_child_symbol",
-  () => ";",
-);
+defineIssue("output_fragment", "unexpected_output", {
+  invalid_syntax: "_output_fragment",
+});
+defineIssue("extra_tree", "extra_expected_tree", {
+  invalid_syntax: "_extra_tree",
+});
+defineIssue("child_name", "unexpected_child_symbol", {
+  invalid_syntax: "_child_name",
+});
+defineIssue("semicolon", "unexpected_child_symbol", {
+  invalid_syntax: "_semicolon",
+});
+defineIssue("unclosed_quote", "unclosed_quoted_symbol", {
+  invalid_syntax: "_invalid_quoted_symbol",
+  incomplete_syntax: "_incomplete_quoted_symbol",
+});
+defineIssue("unclosed_source_text", "unclosed_source_text", {
+  invalid_syntax: "_invalid_source_text",
+  incomplete_syntax: "_incomplete_source_text",
+});
+defineIssue("cst_text", "invalid_cst_text", { invalid_syntax: "_cst_text" });
+defineIssue("decode", "invalid_encoding", { invalid_syntax: "_decode" });
+defineIssue("attribute_text", "unexpected_attribute_text", {
+  invalid_syntax: "_attribute_text",
+});
+
+function issue($, name) {
+  return field(
+    "issue",
+    choice(
+      ...issueOutcomes[name].map((outcome) =>
+        alias($[`_${name}_${outcome}`], $.syntax_issue),
+      ),
+    ),
+  );
+}
+
 function spelling($, start) {
   return seq(start, choice($._spelling, $._damaged_span));
 }
@@ -96,98 +80,58 @@ function raw($, name) {
   return choice($[name], alias($._damaged_span, $[name]));
 }
 
-function coordinates($, row) {
-  return seq(
-    field("row", row),
-    choice(
-      seq(
-        alias($._colon, ":"),
-        choice(field("column", $.integer), missing($, "position_column")),
-      ),
-      missing($, "position_separator"),
-    ),
-  );
-}
-function issue($, part) {
-  return field("issue", alias($[`_${part}_outcome`], $.syntax_issue));
-}
-function cstNode($, quoted) {
-  return choice(
-    field("node", choice(alias($._cst_word, $.node_type), quoted)),
-    issue($, "invalid_quote"),
-    issue($, "incomplete_quote"),
-    issue($, "cst_text"),
-    missing($, "cst_node"),
-  );
-}
-function sexpOutput($, required) {
-  const fragment = choice(issue($, "output_fragment"), issue($, "decode"));
-  const tree = seq(
-    field("expected", $.s_expression),
-    repeat(choice(issue($, "extra_expected_tree"), fragment)),
-  );
-  const withFragments = choice(tree, seq(repeat1(fragment), optional(tree)));
-  return required
-    ? choice(withFragments, missing($, "expected_output"))
-    : optional(withFragments);
-}
-function missing($, part) {
+function attributeName($, ...names) {
   return field(
-    "issue",
-    choice(
-      ...outcomes.map((outcome) =>
-        alias($[`_${outcome}_missing_${part}_outcome`], $.syntax_issue),
-      ),
-    ),
+    "name",
+    alias(token.immediate(choice(...names)), $.attribute_name),
   );
 }
 
-const wordSeparators = `():"'; \t\n\v\f\r\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000`;
-const identifier = new RegExp(`[^${wordSeparators}]+`, "u");
-const cstIdentifier = new RegExp(`[^•${wordSeparators}]+`, "u");
+// The scanner skips the same characters, and reads carriage returns itself.
+const spaces =
+  " \t\v\f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000";
 
 export default grammar({
   name: "corpus",
-  extras: ($) => [$._layout, $.comment],
+  extras: ($) => [new RegExp(`[${spaces}]`, "u"), $._layout, $.comment],
+  inline: ($) => [$._sexp_child],
   externals: ($) => [
     $._start,
     $.preamble,
     $._open,
-    $.test_name,
+    $._test_name_start,
     $._close,
     $.input,
     $._divider,
     $._cst_divider,
-    $._optional_divider,
     $._case_end,
     $._layout,
     $._comment_start,
     $._line_end,
-    $._unfinished_header,
-    $._optional_cst_divider,
-    ...missingParts.flatMap((part) =>
-      outcomes.map((outcome) => $[`_${outcome}_missing_${part}`]),
+    ...Object.entries(missingParts).flatMap(([part, partOutcomes]) =>
+      partOutcomes.map((outcome) => $[`_${outcome}_missing_${part}`]),
     ),
     $._output_fragment,
     $._invalid_quote,
     $._incomplete_quote,
     $._header_text_start,
-    $._cst_row,
-    $._cst_row_end,
     $._cst_text,
     $._damaged_start,
     $.text_fragment,
     $._decode,
     $._damaged_end,
     $._source_text_start,
-    $._invalid_source_text,
-    $._incomplete_source_text,
-    $._attr_tail,
+    $._invalid_source,
+    $._incomplete_source,
+    $._attribute_tail,
     $._colon,
+    $._hyphen,
     $._attribute_argument_start,
     $._spelling,
     $._quote_start,
-    $._special_word,
+    $._word,
+    $._printed_name,
+    $._damaged_word,
     $._printed_quote_start,
     $._missing_marker,
     $._integer_start,
@@ -203,90 +147,99 @@ export default grammar({
         repeat1(choice($.text_fragment, issue($, "decode"))),
         $._damaged_end,
       ),
-    test_case: ($) =>
-      seq(
+    test_case: ($) => {
+      const stray = choice(issue($, "output_fragment"), $._stray_bytes);
+      return seq(
         field("header", $.header),
         optional(field("input", raw($, "input"))),
-        choice(
-          seq(
-            field("divider", alias($._divider_line, $.divider)),
-            sexpOutput($, true),
-          ),
-          seq(
-            field("divider", alias($._cst_divider_line, $.divider)),
-            choice(
-              field("expected", $.cst_output),
-              missing($, "expected_output"),
+        optional(
+          choice(
+            seq(
+              field("divider", alias($._divider_line, $.divider)),
+              choice(
+                seq(
+                  repeat(stray),
+                  optional(
+                    seq(
+                      field("expected", $.s_expression),
+                      repeat(choice(issue($, "extra_tree"), stray)),
+                    ),
+                  ),
+                ),
+                issue($, "missing_expected_output"),
+              ),
             ),
+            seq(
+              field("divider", alias($._cst_divider_line, $.divider)),
+              optional(
+                choice(
+                  field("expected", $.cst_output),
+                  issue($, "missing_expected_output"),
+                ),
+              ),
+            ),
+            issue($, "missing_divider"),
           ),
-          seq(
-            field("divider", alias($._optional_divider_line, $.divider)),
-            sexpOutput($, false),
-          ),
-          seq(
-            field("divider", alias($._optional_cst_divider_line, $.divider)),
-            optional(field("expected", $.cst_output)),
-          ),
-          missing($, "divider"),
-          $._unfinished_header,
         ),
         $._case_end,
-      ),
+      );
+    },
     _open_line: ($) => spelling($, $._open),
     _close_line: ($) => spelling($, $._close),
     _divider_line: ($) => spelling($, $._divider),
     _cst_divider_line: ($) => spelling($, $._cst_divider),
-    _optional_divider_line: ($) => spelling($, $._optional_divider),
-    _optional_cst_divider_line: ($) => spelling($, $._optional_cst_divider),
+    test_name: ($) => spelling($, $._test_name_start),
     header_text: ($) => spelling($, $._header_text_start),
     comment: ($) => spelling($, $._comment_start),
     source_text: ($) => spelling($, $._source_text_start),
+    _invalid_source_text: ($) => spelling($, $._invalid_source),
+    _incomplete_source_text: ($) => spelling($, $._incomplete_source),
     attribute_argument: ($) => spelling($, $._attribute_argument_start),
+    _attribute_text: ($) => spelling($, $._attribute_tail),
     quoted_symbol: ($) => spelling($, $._quote_start),
-    _printed_quote: ($) => spelling($, $._printed_quote_start),
+    _printed_symbol: ($) => spelling($, $._printed_quote_start),
+    _invalid_quoted_symbol: ($) => spelling($, $._invalid_quote),
+    _incomplete_quoted_symbol: ($) => spelling($, $._incomplete_quote),
     header: ($) =>
       seq(
         alias($._open_line, $.header_delimiter),
-        choice(field("name", raw($, "test_name")), missing($, "test_name")),
-        repeat(choice(field("attribute", $.attribute), $.header_text)),
+        repeat(
+          choice(
+            field("name", $.test_name),
+            field("attribute", $.attribute),
+            $.header_text,
+          ),
+        ),
         choice(
           alias($._close_line, $.header_delimiter),
-          missing($, "header_close"),
+          issue($, "missing_header_close"),
         ),
       ),
     attribute: ($) =>
       seq(
         ":",
         choice(
-          field(
-            "name",
-            alias(
-              token.immediate(choice("cst", "error", "fail-fast", "skip")),
-              $.attribute_name,
-            ),
+          seq(
+            attributeName($, "cst", "error", "fail-fast", "skip"),
+            optional($._attribute_text),
           ),
           seq(
-            field(
-              "name",
-              alias(
-                token.immediate(choice("language", "platform")),
-                $.attribute_name,
-              ),
-            ),
-            choice(
+            attributeName($, "language", "platform"),
+            optional(
               seq(
                 token.immediate("("),
-                choice(
-                  field("argument", $.attribute_argument),
-                  missing($, "attribute_argument"),
+                optional(field("argument", $.attribute_argument)),
+                optional(
+                  seq(
+                    token.immediate(")"),
+                    optional($._stray_bytes),
+                    optional(issue($, "attribute_text")),
+                  ),
                 ),
-                choice(token.immediate(")"), missing($, "attribute_close")),
               ),
-              missing($, "attribute_parameters"),
             ),
           ),
         ),
-        optional(issue($, "attr_tail")),
         $._line_end,
       ),
     s_expression: ($) =>
@@ -294,96 +247,161 @@ export default grammar({
         "(",
         choice(
           seq(
-            choice(field("type", $.node_type), missing($, "node_type")),
+            choice(field("type", $.node_type), issue($, "missing_node_type")),
             repeat($._sexp_child),
           ),
           seq(
-            field("type", alias(choice("MISSING", "UNEXPECTED"), $.node_type)),
-            optional(
-              seq(
-                choice($._printed_symbol, $.field_child, $._after_symbol),
-                repeat($._sexp_child),
-              ),
-            ),
+            $._printed_type,
+            optional($._symbol_child),
+            repeat($._sexp_child),
           ),
         ),
-        choice(")", missing($, "node_close")),
+        choice(")", issue($, "missing_node_close")),
       ),
-    _printed_symbol: ($) =>
-      choice(
-        field(
-          "symbol",
-          choice($.node_type, alias($._printed_quote, $.quoted_symbol)),
+    _printed_type: ($) =>
+      prec.right(
+        seq(
+          field("type", alias($._printed_name, $.node_type)),
+          optional($._stray_bytes),
         ),
-        issue($, "invalid_quote"),
-        issue($, "incomplete_quote"),
       ),
-    _after_symbol: ($) =>
-      choice($.s_expression, issue($, "stray_semicolon"), issue($, "decode")),
+    _symbol_child: ($) =>
+      prec(
+        1,
+        choice(
+          field(
+            "symbol",
+            choice($.node_type, alias($._printed_symbol, $.quoted_symbol)),
+          ),
+          issue($, "unclosed_quote"),
+        ),
+      ),
     _sexp_child: ($) =>
       choice(
-        $._after_symbol,
+        $.s_expression,
         $.field_child,
         $.quoted_symbol,
-        issue($, "child_symbol"),
-        issue($, "invalid_quote"),
-        issue($, "incomplete_quote"),
+        issue($, "child_name"),
+        issue($, "semicolon"),
+        issue($, "unclosed_quote"),
+        $._stray_bytes,
       ),
-    node_type: ($) => choice(identifier, spelling($, $._special_word)),
+    _extra_tree: ($) => $.s_expression,
+    _child_name: ($) => $.node_type,
+    _semicolon: () => ";",
+    node_type: ($) => choice($._word, spelling($, $._damaged_word)),
     field_child: ($) =>
-      seq(
-        choice(
-          seq(
+      prec.right(
+        seq(
+          choice(
             field("name", alias($.node_type, $.field_name)),
-            alias($._colon, ":"),
+            issue($, "missing_field_name"),
           ),
-          seq(missing($, "field_name"), ":"),
+          alias($._colon, ":"),
+          choice(
+            seq(optional($._stray_bytes), field("child", $.s_expression)),
+            $._stray_bytes,
+            issue($, "missing_field_child"),
+          ),
         ),
-        choice(field("child", $.s_expression), missing($, "field_child")),
       ),
     cst_output: ($) =>
-      repeat1(choice($.cst_entry, issue($, "cst_text"), issue($, "decode"))),
+      repeat1(choice($.cst_entry, issue($, "cst_text"), $._stray_bytes)),
     cst_entry: ($) =>
       seq(
-        field("start", alias($._first_position, $.position)),
-        choice("-", missing($, "range_separator")),
-        choice(field("end", $.position), missing($, "end_position")),
-        choice($._display_text, $._cst_named_entry),
-        repeat(issue($, "cst_text")),
-        $._cst_row_end,
+        field("start", $.position),
+        $._range,
+        choice(
+          $._display_text,
+          seq(
+            $._cst_named_entry,
+            optional(seq(optional($._stray_bytes), $._display_text)),
+          ),
+        ),
+        repeat(choice(issue($, "cst_text"), $._stray_bytes)),
+        $._line_end,
       ),
+    _range: ($) =>
+      choice(
+        seq(
+          choice(
+            seq(optional($._stray_bytes), alias($._hyphen, "-")),
+            issue($, "missing_range_separator"),
+          ),
+          choice(
+            field("end", $.position),
+            $._damaged_range_end,
+            issue($, "missing_end_position"),
+          ),
+        ),
+        $._damaged_range_end,
+      ),
+    _damaged_range_end: ($) =>
+      seq($._stray_bytes, optional(field("end", $.position))),
     _cst_named_entry: ($) =>
       seq(
         optional($._cst_field),
-        optional(field("error", alias($._error_marker, $.error_marker))),
-        choice(
+        optional(
           seq(
-            field("missing", alias($._missing_marker, $.missing_marker)),
-            alias($._colon, ":"),
-            cstNode($, alias($._printed_quote, $.quoted_symbol)),
+            optional($._stray_bytes),
+            field("error", alias($._error_marker, $.error_marker)),
           ),
-          cstNode($, $.quoted_symbol),
         ),
-        optional($._display_text),
+        $._cst_node,
       ),
     _cst_field: ($) =>
       seq(
         choice(
-          field("field", alias($._cst_word, $.field_name)),
-          missing($, "field_name"),
+          seq(
+            optional($._stray_bytes),
+            field("field", alias($.node_type, $.field_name)),
+          ),
+          issue($, "missing_field_name"),
         ),
         alias($._colon, ":"),
       ),
-    _display_text: ($) =>
+    _cst_node: ($) =>
       choice(
-        field("text", $.source_text),
-        issue($, "invalid_source_text"),
-        issue($, "incomplete_source_text"),
+        seq(
+          optional($._stray_bytes),
+          choice(
+            seq(
+              field("missing", alias($._missing_marker, $.missing_marker)),
+              alias($._colon, ":"),
+              optional($._stray_bytes),
+              choice(
+                field("node", alias($._printed_symbol, $.quoted_symbol)),
+                issue($, "unclosed_quote"),
+                issue($, "missing_cst_node"),
+              ),
+            ),
+            field("node", choice($.node_type, $.quoted_symbol)),
+            issue($, "unclosed_quote"),
+          ),
+        ),
+        issue($, "missing_cst_node"),
+        issue($, "cst_text"),
       ),
-    _cst_word: ($) => choice(cstIdentifier, spelling($, $._special_word)),
-    _first_position: ($) => coordinates($, alias($._first_integer, $.integer)),
-    _first_integer: ($) => spelling($, $._cst_row),
-    position: ($) => coordinates($, $.integer),
+    _stray_bytes: ($) =>
+      prec.right(
+        repeat1(seq($._damaged_start, issue($, "decode"), $._damaged_end)),
+      ),
+    _display_text: ($) =>
+      choice(field("text", $.source_text), issue($, "unclosed_source_text")),
+    position: ($) =>
+      seq(
+        field("row", $.integer),
+        choice(
+          seq(
+            alias($._colon, ":"),
+            choice(
+              field("column", $.integer),
+              issue($, "missing_position_column"),
+            ),
+          ),
+          issue($, "missing_position_separator"),
+        ),
+      ),
     integer: ($) => spelling($, $._integer_start),
     ...issueRules,
   },

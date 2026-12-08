@@ -66,7 +66,8 @@ static void restored_state_selects_the_same_divider_with_a_long_suffix(void) {
   expect(scanner, &input, OPEN);
   expect(scanner, &input, SPELLING);
   expect(scanner, &input, LAYOUT);
-  expect(scanner, &input, TEST_NAME);
+  expect(scanner, &input, TEST_NAME_START);
+  expect(scanner, &input, SPELLING);
   expect(scanner, &input, LAYOUT);
   expect(scanner, &input, CLOSE);
   expect(scanner, &input, SPELLING);

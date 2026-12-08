@@ -6,7 +6,7 @@ import Corpus from "@konomanoasa/tree-sitter-corpus";
 import Parser from "tree-sitter";
 import { copyFiles, createTreeSitter } from "../scripts/tree-sitter.js";
 
-test("blank header lines retain both cases and diverge from CLI discovery only at the specified boundaries", () => {
+test("header discovery and test names agree with the CLI across blank lines and attributes", () => {
   const parser = new Parser();
   parser.setLanguage(Corpus);
   const runner = createTreeSitter();
@@ -14,63 +14,79 @@ test("blank header lines retain both cases and diverge from CLI discovery only a
     copyFiles(["src", "tree-sitter.json", "queries"], runner.directory);
     const directory = join(runner.directory, "test", "corpus");
     mkdirSync(directory, { recursive: true });
+    const path = join(directory, "header.txt");
+    const output = "(corpus (preamble))";
     for (const eol of ["\n", "\r\n"]) {
-      for (const { lines, title, cliNames } of [
-        { lines: ["A", "B"], title: `A${eol}B`, cliNames: [`A${eol}B`] },
-        { lines: ["", "A"], title: "A", cliNames: [] },
-        { lines: ["A", " \t", "B"], title: `A${eol} \t${eol}B`, cliNames: [] },
-        { lines: ["A", ""], title: "A", cliNames: [] },
-        { lines: ["A", "　", ":language(corpus)"], title: "A", cliNames: [] },
-        { lines: ["A", ":language(corpus)", ""], title: "A", cliNames: ["A"] },
-        { lines: ["　"], title: undefined, cliNames: [] },
-        { lines: [], title: undefined, cliNames: [""] },
+      for (const [lines, firstNames] of [
+        [["A", "B"], [`A${eol}B`]],
+        [["", "A"], []],
+        [["A", " \t", "B"], []],
+        [["A", ""], []],
+        [["A", "　", ":language(corpus)"], []],
+        [["A", ":language(corpus)", ""], ["A"]],
+        [["A", ":language", ""], []],
+        [["A", ":language(corpus", "", ":skip"], []],
+        [["A", ":language(corpus) tail", ""], []],
+        [["A", ":platform(", ":language(corpus)", ""], ["A"]],
+        [[":language", "B"], ["B"]],
+        [["A", ":language(foo", "B", ":platform(", "C"], [`A${eol}B${eol}C`]],
+        [["A", ":language(corpus)", ":platform(", "B"], ["A"]],
+        [["　"], []],
+        [[], [""]],
+        [[":language(corpus)"], [""]],
       ]) {
-        const output = "(corpus (preamble))";
-        const first = ["===", ...lines, "===", "one", "---", output, ""].join(
-          eol,
-        );
+        const first = [
+          "===",
+          ...lines,
+          "===",
+          "one",
+          "---",
+          output,
+          "",
+          "",
+        ].join(eol);
         const second = ["===", "Next", "===", "two", "---", output].join(eol);
-        const root = parser.parse(first + second).rootNode;
-        assert.equal(root.hasError, false);
+        const source = first + second;
+        const names = [...firstNames, "Next"];
+        const root = parser.parse(source).rootNode;
+        assert.equal(root.hasError, false, source);
+        assert.deepEqual(root.descendantsOfType("syntax_issue"), [], source);
         assert.deepEqual(
-          root.namedChildren.map((n) => n.type),
-          ["test_case", "test_case"],
+          root.descendantsOfType("preamble").map((node) => node.text),
+          firstNames.length ? [] : [first],
         );
-        const [entry, next] = root.namedChildren;
-        for (const { node, name, input } of [
-          { node: entry, name: title, input: "one" },
-          { node: next, name: "Next", input: "two" },
-        ]) {
-          const header = node.childForFieldName("header");
-          assert.ok(header);
-          assert.equal(header.childForFieldName("name")?.text, name);
-          assert.equal(node.childForFieldName("input")?.text, input);
+        const entries = root.descendantsOfType("test_case");
+        assert.deepEqual(
+          entries.map((node) =>
+            node
+              .childForFieldName("header")
+              ?.childrenForFieldName("name")
+              .map((part) => part.text)
+              .join(eol),
+          ),
+          names,
+        );
+        assert.deepEqual(
+          entries.map((node) => node.childForFieldName("input")?.text),
+          firstNames.length ? ["one", "two"] : ["two"],
+        );
+        for (const node of entries) {
           assert.equal(node.childForFieldName("divider")?.text, "---");
           assert.equal(node.childForFieldName("expected")?.text, output);
-          assert.deepEqual(
-            node
-              .descendantsOfType("syntax_issue")
-              .map((issue) => [
-                issue.parent?.type,
-                issue.firstNamedChild?.firstNamedChild?.type,
-              ]),
-            name === undefined ? [["header", "missing_test_name"]] : [],
-          );
         }
-        // Isolate CLI discovery so a rejected header cannot consume the next fixture.
-        writeFileSync(join(directory, "header.txt"), first);
+
+        writeFileSync(path, source);
         const result = runner.run(["test", "--json-summary"], {
           cwd: runner.directory,
         });
         assert.ifError(result.error);
         assert.equal(result.status, 0, result.stderr);
-        const summary = JSON.parse(result.stdout);
         assert.deepEqual(
-          summary.parse_results.flatMap((file) =>
+          JSON.parse(result.stdout).parse_results.flatMap((file) =>
             file.children.map((child) => child.name),
           ),
-          cliNames,
-          first,
+          names,
+          source,
         );
       }
     }
@@ -88,20 +104,20 @@ test("each decoding failure has one issue at its original byte range throughout 
         "P!",
         "===!",
         "Ti!tle",
-        ":language(a!b)",
+        ":language(a!b) !",
         "head!text",
         "===!",
         "x!!y",
         "---!",
         "; c!t",
-        '(n!m "x!x" k!y: (child) !)',
+        '(n!m "x!x" !k!y: (child) !)',
         "===!",
         "Second",
         ":cst",
         "===!",
         "y",
         "---!",
-        "0:0 - 0:1   f!d: w!d `s!s`",
+        "0:0 - 0:1   f!d: w!d `s!s` !!",
         "1!2:3!4 - 5!6:7!8   name: word",
       ].join("\n"),
       "ascii",
@@ -121,6 +137,7 @@ test("each decoding failure has one issue at its original byte range throughout 
       "[1, 3] - [1, 4]",
       "[2, 2] - [2, 3]",
       "[3, 11] - [3, 12]",
+      "[3, 15] - [3, 16]",
       "[4, 4] - [4, 5]",
       "[5, 3] - [5, 4]",
       "[6, 1] - [6, 3]",
@@ -128,14 +145,16 @@ test("each decoding failure has one issue at its original byte range throughout 
       "[8, 3] - [8, 4]",
       "[9, 2] - [9, 3]",
       "[9, 7] - [9, 8]",
-      "[9, 12] - [9, 13]",
-      "[9, 24] - [9, 25]",
+      "[9, 11] - [9, 12]",
+      "[9, 13] - [9, 14]",
+      "[9, 25] - [9, 26]",
       "[10, 3] - [10, 4]",
       "[13, 3] - [13, 4]",
       "[15, 3] - [15, 4]",
       "[16, 13] - [16, 14]",
       "[16, 18] - [16, 19]",
       "[16, 23] - [16, 24]",
+      "[16, 27] - [16, 29]",
       "[17, 1] - [17, 2]",
       "[17, 5] - [17, 6]",
       "[17, 11] - [17, 12]",
@@ -150,6 +169,7 @@ test("each decoding failure has one issue at its original byte range throughout 
         "column: (integer [17, 14] - [17, 17]",
       ],
     );
+    assert.ok(lines.includes("name: (field_name [9, 11] - [9, 15]"));
     assert.ok(lines.includes("field: (field_name [17, 20] - [17, 24])"));
     assert.ok(
       lines.some((line) =>
@@ -163,6 +183,101 @@ test("each decoding failure has one issue at its original byte range throughout 
           .map((line) => line.slice(kind.length)),
         ranges,
       );
+    }
+  } finally {
+    runner.close();
+  }
+});
+
+test("a decoding failure joins the name it touches and otherwise keeps the later lexemes in their roles", () => {
+  const runner = createTreeSitter();
+  try {
+    const path = join(runner.directory, "encoding.txt");
+    // `!` is an undecodable byte in an output and its issue in a tree.
+    for (const [attribute, type, outputs] of [
+      [
+        ":cst\n",
+        "cst_output",
+        [
+          [
+            "0:0 ! 0:1 a",
+            "(cst_entry start: (position) ! end: (position) node: (node_type))",
+          ],
+          [
+            "0:0 !-0:1 a",
+            "(cst_entry start: (position) ! end: (position) node: (node_type))",
+          ],
+          ["0:0 - ! a", "(cst_entry start: (position) ! node: (node_type))"],
+          [
+            "0:0 - !a",
+            "(cst_entry start: (position) issue: (syntax_issue (invalid_syntax (missing_end_position))) node: (node_type ! (text_fragment)))",
+          ],
+          [
+            "0:0 - 0:1 ! f: ! •! a ! `x`",
+            "(cst_entry start: (position) end: (position) ! field: (field_name) ! error: (error_marker) ! node: (node_type) ! text: (source_text))",
+          ],
+          [
+            "0:0 - 0:1 ! : ! !",
+            "(cst_entry start: (position) end: (position) field: (field_name !) ! node: (node_type !))",
+          ],
+          [
+            "0:0 - 0:1 MISSING: ! ')'",
+            "(cst_entry start: (position) end: (position) missing: (missing_marker) ! node: (quoted_symbol))",
+          ],
+          [
+            "! 0:0 - 0:1 a",
+            "! (cst_entry start: (position) end: (position) node: (node_type))",
+          ],
+        ],
+      ],
+      [
+        "",
+        "s_expression",
+        [
+          [
+            "(a ! b: ! (c))",
+            "type: (node_type) ! (field_child name: (field_name) ! child: (s_expression type: (node_type)))",
+          ],
+          [
+            "(a ! : !)",
+            "type: (node_type) (field_child name: (field_name !) !)",
+          ],
+          ["(! (a))", "type: (node_type !) (s_expression type: (node_type))"],
+          ["(MISSING ! ')')", "type: (node_type) ! symbol: (quoted_symbol)"],
+          [
+            "(a\n ! ; b )\n (c))",
+            "type: (node_type) ! (comment) (s_expression type: (node_type))",
+          ],
+        ],
+      ],
+    ]) {
+      for (const [output, tree] of outputs) {
+        const data = Buffer.from(`===\nT\n${attribute}===\nx\n---\n${output}`);
+        for (let index = 0; index < data.length; index++)
+          if (data[index] === 33) data[index] = 255;
+        writeFileSync(path, data);
+        const result = runner.run([
+          "parse",
+          "--scope",
+          "source.corpus",
+          "--no-ranges",
+          path,
+        ]);
+        assert.ifError(result.error);
+        assert.equal(result.status, 0, result.stderr);
+        const actual = result.stdout
+          .replace(/\s+/g, " ")
+          .replaceAll(
+            "(position row: (integer) column: (integer))",
+            "(position)",
+          )
+          .replaceAll(
+            "issue: (syntax_issue (invalid_syntax (invalid_encoding)))",
+            "!",
+          )
+          .split("expected: ")[1];
+        assert.equal(actual, `(${type} ${tree}))) `, output);
+      }
     }
   } finally {
     runner.close();

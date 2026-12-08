@@ -33,6 +33,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "text_fragment",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -342,7 +352,7 @@
         ]
       },
       "issue": {
-        "multiple": true,
+        "multiple": false,
         "required": false,
         "types": [
           {
@@ -352,7 +362,7 @@
         ]
       },
       "name": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -438,18 +448,6 @@
       "required": true,
       "types": [
         {
-          "type": "missing_attribute_argument",
-          "named": true
-        },
-        {
-          "type": "missing_attribute_close",
-          "named": true
-        },
-        {
-          "type": "missing_attribute_parameters",
-          "named": true
-        },
-        {
           "type": "missing_cst_node",
           "named": true
         },
@@ -467,10 +465,6 @@
         },
         {
           "type": "missing_field_child",
-          "named": true
-        },
-        {
-          "type": "missing_field_name",
           "named": true
         },
         {
@@ -495,10 +489,6 @@
         },
         {
           "type": "missing_range_separator",
-          "named": true
-        },
-        {
-          "type": "missing_test_name",
           "named": true
         },
         {
@@ -565,16 +555,6 @@
     }
   },
   {
-    "type": "invalid_cst_text",
-    "named": true,
-    "fields": {}
-  },
-  {
-    "type": "invalid_encoding",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "invalid_syntax",
     "named": true,
     "fields": {},
@@ -592,18 +572,6 @@
         },
         {
           "type": "invalid_encoding",
-          "named": true
-        },
-        {
-          "type": "missing_attribute_argument",
-          "named": true
-        },
-        {
-          "type": "missing_attribute_close",
-          "named": true
-        },
-        {
-          "type": "missing_attribute_parameters",
           "named": true
         },
         {
@@ -631,10 +599,6 @@
           "named": true
         },
         {
-          "type": "missing_header_close",
-          "named": true
-        },
-        {
           "type": "missing_node_close",
           "named": true
         },
@@ -652,10 +616,6 @@
         },
         {
           "type": "missing_range_separator",
-          "named": true
-        },
-        {
-          "type": "missing_test_name",
           "named": true
         },
         {
@@ -1078,11 +1038,6 @@
     }
   },
   {
-    "type": "unexpected_output",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "(",
     "named": false
   },
@@ -1111,15 +1066,11 @@
     "named": true
   },
   {
-    "type": "missing_attribute_argument",
+    "type": "invalid_cst_text",
     "named": true
   },
   {
-    "type": "missing_attribute_close",
-    "named": true
-  },
-  {
-    "type": "missing_attribute_parameters",
+    "type": "invalid_encoding",
     "named": true
   },
   {
@@ -1175,11 +1126,11 @@
     "named": true
   },
   {
-    "type": "missing_test_name",
+    "type": "text_fragment",
     "named": true
   },
   {
-    "type": "text_fragment",
+    "type": "unexpected_output",
     "named": true
   }
 ]

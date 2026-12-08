@@ -38,10 +38,10 @@ test("a case preserves the input through the last longest matching divider", () 
 
 test("multiline test names retain inner whitespace and leave their margins in the header", () => {
   for (const newline of ["\n", "\r\n"]) {
-    const title = ["First  ", "", "　Second"].join(newline);
-    const prefix = ["===", " \t", "　"].join(newline);
+    const title = ["First  ", "　Second"].join(newline);
+    const prefix = `===${newline} \t　`;
     const source =
-      prefix + title + ["\t ", "　", ":skip", "===", "x", "---"].join(newline);
+      prefix + title + ["\t ", ":skip", "===", "x", "---"].join(newline);
     const [entry] = cases(source);
     const header = entry.childForFieldName("header");
     assert.ok(header);
@@ -57,20 +57,21 @@ test("multiline test names retain inner whitespace and leave their margins in th
   }
 });
 
-test("a whitespace-only name is missing at the first attribute or closing delimiter", () => {
-  for (const boundary of [":skip\n===", "==="]) {
-    const prefix = "===\n　\n \t\n";
-    const [entry] = cases(`${prefix}${boundary}\nx\n---\n(r)`);
-    const header = entry.childForFieldName("header");
-    assert.ok(header);
-    assert.equal(header.childForFieldName("name"), null);
-    const [reason] = header.descendantsOfType("missing_test_name");
-    assert.ok(reason);
-    assert.deepEqual(
-      [reason.startIndex, reason.endIndex],
-      [prefix.length, prefix.length],
-    );
-  }
+test("a rejected header inside the body stays in the input before the next valid case", () => {
+  const input = "start\n===|\nBad\n\n:cst\n===|\n\nfinish";
+  const entries = cases(
+    `===|\nFirst\n===|\n${input}\n-----|\n(r)\n===|\nNext\n===|\ny\n---|\n(n)`,
+  );
+  assert.deepEqual(
+    entries.map((entry) => [
+      entry.childForFieldName("input")?.text,
+      entry.childForFieldName("expected")?.text,
+    ]),
+    [
+      [input, "(r)"],
+      ["y", "(n)"],
+    ],
+  );
 });
 
 test("only matching suffixed markers delimit the input and comparison restarts at the next case", () => {
@@ -168,25 +169,11 @@ test("missing constructs retain their owner and distinguish EOF from a closed bo
     ],
     ["===\nName", "header", "incomplete_syntax", "missing_header_close", 8],
     [
-      "===\n===\nx\n---\n(r)",
-      "header",
+      `${header}x\n===\nNext\n===\ny\n---\n(n)`,
+      "test_case",
       "invalid_syntax",
-      "missing_test_name",
-      4,
-    ],
-    [
-      "===\nT\n:language(a\n===\nx\n---\n(r)",
-      "attribute",
-      "invalid_syntax",
-      "missing_attribute_close",
-      17,
-    ],
-    [
-      "===\nT\n:platform()\n===\nx\n---\n(r)",
-      "attribute",
-      "invalid_syntax",
-      "missing_attribute_argument",
-      16,
+      "missing_divider",
+      header.length + 2,
     ],
   ]) {
     const [entry] = cases(source);
@@ -203,7 +190,7 @@ test("missing constructs retain their owner and distinguish EOF from a closed bo
 
 test("attribute arguments retain internal parentheses and spaces through the last closing parenthesis", () => {
   const [entry] = cases(
-    "===\nParams\n:language(a)b)\n:platform( x(y )\n:language(ok) tail\n===\nx\n---\n(r)",
+    "===\nParams\n:language(a)b)\n:platform( x(y )\n:language(ok)  a tail \t\n===\nx\n---\n(r)",
   );
   const attrs = entry
     .childForFieldName("header")
@@ -214,11 +201,32 @@ test("attribute arguments retain internal parentheses and spaces through the las
     ["a)b", " x(y ", "ok"],
   );
   const issue = attrs[2].childForFieldName("issue");
-  assert.equal(issue?.text, "tail");
+  assert.equal(issue?.text, "a tail");
   assert.equal(
     issue?.firstNamedChild?.firstNamedChild?.type,
     "unexpected_attribute_text",
   );
+});
+
+test("language and platform retain written arguments when parentheses or values are omitted", () => {
+  for (const eol of ["\n", "\r\n"]) {
+    for (const name of ["language", "platform"]) {
+      const lines = [`:${name}`, `:${name}()`, `:${name}(`, `:${name}(probe`];
+      const [entry] = cases(
+        ["===", "A", ...lines, "===", "x", "---", "(r)"].join(eol),
+      );
+      assert.deepEqual(entry.descendantsOfType("syntax_issue"), []);
+      const attrs = entry.descendantsOfType("attribute");
+      assert.deepEqual(
+        attrs.map((attr) => attr.text),
+        lines,
+      );
+      assert.deepEqual(
+        attrs.map((attr) => attr.childForFieldName("argument")?.text),
+        [undefined, undefined, undefined, "probe"],
+      );
+    }
+  }
 });
 
 test("incomplete expected nodes retain their child, field and printed symbol context", () => {
@@ -226,6 +234,13 @@ test("incomplete expected nodes retain their child, field and printed symbol con
     ["((leaf))", "s_expression", "invalid_syntax", "missing_node_type", ""],
     ["(r : (word))", "field_child", "invalid_syntax", "missing_field_name", ""],
     ["(r ;)", "s_expression", "invalid_syntax", "unexpected_child_symbol", ";"],
+    [
+      '(r (MISSING "x" y) (MISSING "z"))',
+      "s_expression",
+      "invalid_syntax",
+      "unexpected_child_symbol",
+      "y",
+    ],
     ['("a")', "s_expression", "invalid_syntax", "missing_node_type", ""],
     [
       '(MISSING "x',
@@ -251,7 +266,7 @@ test("incomplete expected nodes retain their child, field and printed symbol con
   }
 });
 
-test("flag attributes retain their effect and diagnose text starting at an attached parenthesis", () => {
+test("flag attributes retain their effect and attached text without an argument or issue", () => {
   const [disabled, checked, displayed] = cases(
     [
       "===",
@@ -291,21 +306,18 @@ test("flag attributes retain their effect and diagnose text starting at an attac
     entry.descendantsOfType("attribute"),
   );
   assert.deepEqual(
-    attrs.map((attr) => {
-      const problem = attr.childForFieldName("issue");
-      return [
-        attr.childForFieldName("name")?.text,
-        problem?.firstNamedChild?.firstNamedChild?.type,
-        problem?.text,
-      ];
-    }),
+    attrs.map((attr) => [attr.childForFieldName("name")?.text, attr.text]),
     [
-      ["skip", "unexpected_attribute_text", "(no)"],
-      ["error", "unexpected_attribute_text", "("],
-      ["fail-fast", "unexpected_attribute_text", "()"],
-      ["cst", "unexpected_attribute_text", "(bad) tail"],
+      ["skip", ":skip(no)"],
+      ["error", ":error("],
+      ["fail-fast", ":fail-fast()"],
+      ["cst", ":cst(bad) tail"],
     ],
   );
+  for (const attr of attrs) {
+    assert.equal(attr.childForFieldName("argument"), null);
+    assert.deepEqual(attr.descendantsOfType("syntax_issue"), []);
+  }
 });
 
 test("ordinary node names and printed recovery symbols keep their spelling and fields", () => {
@@ -317,6 +329,9 @@ test("ordinary node names and printed recovery symbols keep their spelling and f
     { output: '(MISSING """)', symbol: '"""' },
     { output: '(MISSING "a" b")', symbol: '"a" b"' },
     { output: String.raw`(MISSING "\")`, symbol: String.raw`"\"` },
+    { output: '(MISSING "")")', symbol: '"")"' },
+    { output: '(MISSING "" (")', symbol: '"" ("' },
+    { output: '(MISSING "" `")', symbol: '"" `"' },
   ]) {
     const [entry] = cases(`===\nSymbols\n===\nx\n---\n${output}`);
     const tree = entry.childForFieldName("expected");
@@ -353,8 +368,10 @@ test("CST distinguishes a node or field named MISSING from a printed missing mar
   const rows = [
     ["0:0 - 0:1   MISSING `m`", undefined, undefined, "MISSING"],
     ["0:0 - 0:1   name: MISSING", "name", undefined, "MISSING"],
-    ["0:0 - 0:1   MISSING: label `l`", "MISSING", undefined, "label"],
+    ["0:0 - 0:1   MISSING: label", "MISSING", undefined, "label"],
     ['0:1 - 0:1   MISSING: MISSING: """', "MISSING", "MISSING", '"""'],
+    ['0:1 - 0:1   MISSING: "");"', undefined, "MISSING", '"");"'],
+    ['0:1 - 0:1   MISSING: "" `"', undefined, "MISSING", '"" `"'],
   ];
   const [entry] = cases(
     `===\nPrinted\n:cst\n===\nx\n---\n${rows.map(([line]) => line).join("\n")}`,
@@ -395,10 +412,22 @@ test("the CST display preserves recovery markers and confines an incomplete coor
   assert.equal(continuation.childForFieldName("node"), null);
 });
 
-test("a hyphen beginning a common suffix remains part of the delimiter", () => {
-  const [entry] = cases("===-X\nOne\n===-X\na\n----X\n(root)");
-  assert.equal(entry.childForFieldName("input")?.text, "a");
-  assert.equal(entry.childForFieldName("divider")?.text, "----X");
+test("a divider consumes its full hyphen run before comparing the suffix", () => {
+  for (const [suffix, candidate, body, separator] of [
+    ["X", "----X", "a", "----X"],
+    ["-X", "----X", "a\n----X\n(root)", undefined],
+    ["-", "----", "a\n----\n(root)", undefined],
+  ]) {
+    const [entry] = cases(
+      `===${suffix}\nOne\n===${suffix}\na\n${candidate}\n(root)`,
+    );
+    assert.equal(entry.childForFieldName("input")?.text, body);
+    assert.equal(entry.childForFieldName("divider")?.text, separator);
+    assert.equal(
+      entry.descendantsOfType("missing_divider").length,
+      separator ? 0 : 1,
+    );
+  }
 });
 
 test("delimiter ranges exclude trailing CRs and preserve CRs inside suffixes and source text", () => {
@@ -440,7 +469,10 @@ test("invalid CST row content stays on its line and later cases retain their exp
     "0:0 - 1:0 (",
     "0:0 - 1:0 f: word `x` :",
     "0:0 - 1:0 : node",
+    "0:0 - 1:0 g: `y`",
+    "0:0 - 1:0 `\\`` `z`",
     "junk 5:0 - 8:1 midline",
+    " ; note",
     "　2:0 - 2:1 final",
   ];
   const [first, next] = cases(
@@ -451,11 +483,20 @@ test("invalid CST row content stays on its line and later cases retain their exp
   const rows = output.descendantsOfType("cst_entry");
   assert.deepEqual(
     rows.map((row) => row.text),
-    [...lines.slice(0, 3), lines[4].trimStart()],
+    [...lines.slice(0, 5), lines[7].trimStart()],
   );
   assert.deepEqual(
-    rows.map((row) => row.childForFieldName("node")?.text),
-    [undefined, "word", "node", "final"],
+    rows.map((row) =>
+      ["node", "text"].map((field) => row.childForFieldName(field)?.text),
+    ),
+    [
+      [undefined, undefined],
+      ["word", "`x`"],
+      ["node", undefined],
+      [undefined, "`y`"],
+      [undefined, "`\\``"],
+      ["final", undefined],
+    ],
   );
   assert.deepEqual(
     rows.flatMap((row) =>
@@ -464,17 +505,20 @@ test("invalid CST row content stays on its line and later cases retain their exp
         .map((issue) => [
           issue.firstNamedChild?.firstNamedChild?.type,
           issue.text,
+          issue.startPosition.column,
         ]),
     ),
     [
-      ["invalid_cst_text", "("],
-      ["invalid_cst_text", ":"],
-      ["missing_field_name", ""],
+      ["invalid_cst_text", "(", 10],
+      ["invalid_cst_text", ":", 22],
+      ["missing_field_name", "", 10],
+      ["missing_cst_node", "", 13],
+      ["invalid_cst_text", "`z`", 15],
     ],
   );
   assert.deepEqual(
     output.childrenForFieldName("issue").map((issue) => issue.text),
-    ["junk", "5:0", "-", "8:1", "midline"],
+    ["junk", "5:0", "-", "8:1", "midline", ";", "note"],
   );
   assert.equal(next.childForFieldName("expected")?.text, "(next)");
 });

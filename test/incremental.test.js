@@ -77,8 +77,9 @@ test("appending and removing a trailing equals line with CR keeps the preceding 
   );
 });
 
-test("editing the first title line moves the name boundary across blank lines", () => {
-  const initial = "===\n  First  \n\n  Last  \n===\nx\n---\n(r)";
+test("blanking and restoring a title line removes and restores its case before the next header", () => {
+  const initial =
+    "===\n  First  \n  Last  \n===\nx\n---\n(r)\n\n===\nNext\n===\ny\n---\n(n)";
   const at = initial.indexOf("First");
   checkHistory(
     initial,
@@ -87,10 +88,36 @@ test("editing the first title line moves the name boundary across blank lines", 
       [at, "", "First"],
     ],
     (root, i) => {
-      const [name] = root.descendantsOfType("test_name");
-      assert.ok(name);
-      assert.equal(name.text, i === 0 ? "Last" : "First  \n\n  Last");
-      assert.deepEqual(name.startPosition, { row: i === 0 ? 3 : 1, column: 2 });
+      assert.equal(root.hasError, false);
+      assert.deepEqual(
+        root.descendantsOfType("test_name").map((name) => name.text),
+        i === 0 ? ["Next"] : ["First  \n  Last", "Next"],
+      );
+      assert.equal(root.descendantsOfType("preamble").length, i === 0 ? 1 : 0);
+    },
+  );
+});
+
+test("closing and reopening a language argument switches later name lines to header text and back", () => {
+  const initial = "===X\nA\n:language(corpus\n B  \n C \n===X\nx\n---X\n(r)";
+  const at = initial.indexOf("\n B");
+  checkHistory(
+    initial,
+    [
+      [at, "", ")"],
+      [at, ")", ""],
+    ],
+    (root, i) => {
+      assert.equal(root.hasError, false);
+      const [header] = root.descendantsOfType("header");
+      assert.deepEqual(
+        header.childrenForFieldName("name").map((part) => part.text),
+        i === 0 ? ["A"] : ["A", "B  \n C"],
+      );
+      assert.deepEqual(
+        header.descendantsOfType("header_text").map((part) => part.text),
+        i === 0 ? ["B  ", "C "] : [],
+      );
     },
   );
 });
@@ -238,9 +265,9 @@ test("deleting the last byte of a multibyte character after a token matches a fr
     };
     for (const { name, before, character, after } of [
       {
-        name: "an undecodable run before a bullet",
+        name: "an undecodable run before an ideographic space",
         before: Buffer.concat([Buffer.from(`${sexp}(a `), Buffer.from([255])]),
-        character: "•",
+        character: "\u3000",
         after: ")",
       },
       {

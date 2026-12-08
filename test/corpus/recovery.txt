@@ -58,3 +58,38 @@ y
     divider: (divider)
     expected: (s_expression
       type: (node_type))))
+
+==================|
+Text after a platform argument keeps the name open until a flag ends it
+==================|
+===
+A
+:platform(x) tail
+B
+C
+:skip
+D
+===
+x
+---
+
+---|
+
+(corpus
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      attribute: (attribute
+        name: (attribute_name)
+        argument: (attribute_argument)
+        issue: (syntax_issue
+          (invalid_syntax
+            (unexpected_attribute_text))))
+      name: (test_name)
+      attribute: (attribute
+        name: (attribute_name))
+      (header_text)
+      (header_delimiter))
+    input: (input)
+    divider: (divider)))
