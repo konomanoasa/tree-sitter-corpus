@@ -10,18 +10,18 @@ typedef struct {
   size_t pos, marked;
 } Input;
 
-static bool at_eof(const TSLexer *lexer) {
+static bool mock_eof(const TSLexer *lexer) {
   return ((const Input *)lexer)->text[((const Input *)lexer)->pos] == '\0';
 }
 
-static void step(TSLexer *lexer, bool skip) {
+static void mock_advance(TSLexer *lexer, bool skip) {
   Input *input = (Input *)lexer;
   (void)skip;
-  assert(!at_eof(lexer));
+  assert(!mock_eof(lexer));
   lexer->lookahead = (unsigned char)input->text[++input->pos];
 }
 
-static void mark(TSLexer *lexer) {
+static void mock_mark_end(TSLexer *lexer) {
   Input *input = (Input *)lexer;
   input->marked = input->pos;
 }
@@ -57,7 +57,10 @@ static void restored_state_selects_the_same_divider_with_a_long_suffix(void) {
 
   Input input = {
     .lexer =
-      {.advance = step, .mark_end = mark, .eof = at_eof, .lookahead = '='},
+      {.advance = mock_advance,
+        .mark_end = mock_mark_end,
+        .eof = mock_eof,
+        .lookahead = '='},
     .text = source
   };
   void *scanner = tree_sitter_corpus_external_scanner_create();

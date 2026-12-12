@@ -1,5 +1,9 @@
 {
   "parser_install_directories": ["parsers"],
+  "language_retrieval_patterns": ["/(queries)/[^/]+[.]scm$"],
+  "parser_aliases": {
+    "queries": "corpus"
+  },
   "valid_captures": {
     "highlights": {
       "attribute": "Annotations",
@@ -183,7 +187,5 @@
       ],
       "not": true
     }
-  },
-  "language_retrieval_patterns": ["/(queries)/[^/]+[.]scm$"],
-  "parser_aliases": { "queries": "corpus" }
+  }
 }

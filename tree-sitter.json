@@ -6,7 +6,7 @@
       "title": "Tree-sitter Corpus",
       "scope": "source.corpus",
       "path": ".",
-      "file-types": [],
+      "file-types": ["txt"],
       "highlights": "queries/highlights.scm",
       "external-files": [
         "src/tokens.h"
@@ -15,8 +15,8 @@
   ],
   "metadata": {
     "version": "0.2.0",
-    "license": "MIT",
     "description": "Tree-sitter grammar for Tree-sitter test corpus files.",
+    "license": "MIT",
     "links": {
       "repository": "https://github.com/konomanoasa/tree-sitter-corpus"
     }
