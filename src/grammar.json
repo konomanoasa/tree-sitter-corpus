@@ -175,6 +175,15 @@
                                           },
                                           "named": true,
                                           "value": "syntax_issue"
+                                        },
+                                        {
+                                          "type": "ALIAS",
+                                          "content": {
+                                            "type": "SYMBOL",
+                                            "name": "_output_fragment_incomplete_syntax"
+                                          },
+                                          "named": true,
+                                          "value": "syntax_issue"
                                         }
                                       ]
                                     }
@@ -219,6 +228,15 @@
                                                   },
                                                   "named": true,
                                                   "value": "syntax_issue"
+                                                },
+                                                {
+                                                  "type": "ALIAS",
+                                                  "content": {
+                                                    "type": "SYMBOL",
+                                                    "name": "_extra_tree_incomplete_syntax"
+                                                  },
+                                                  "named": true,
+                                                  "value": "syntax_issue"
                                                 }
                                               ]
                                             }
@@ -237,6 +255,15 @@
                                                       "content": {
                                                         "type": "SYMBOL",
                                                         "name": "_output_fragment_invalid_syntax"
+                                                      },
+                                                      "named": true,
+                                                      "value": "syntax_issue"
+                                                    },
+                                                    {
+                                                      "type": "ALIAS",
+                                                      "content": {
+                                                        "type": "SYMBOL",
+                                                        "name": "_output_fragment_incomplete_syntax"
                                                       },
                                                       "named": true,
                                                       "value": "syntax_issue"
@@ -663,12 +690,12 @@
         }
       ]
     },
-    "quoted_symbol": {
+    "_incomplete_attribute_text": {
       "type": "SEQ",
       "members": [
         {
           "type": "SYMBOL",
-          "name": "_quote_start"
+          "name": "_incomplete_attribute_tail"
         },
         {
           "type": "CHOICE",
@@ -682,6 +709,72 @@
               "name": "_damaged_span"
             }
           ]
+        }
+      ]
+    },
+    "quoted_symbol": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_double_quote_start"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_spelling"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_damaged_span"
+            }
+          ]
+        }
+      ]
+    },
+    "_single_quoted_symbol": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_single_quote_start"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_spelling"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_damaged_span"
+            }
+          ]
+        }
+      ]
+    },
+    "_single_quote": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_single_quoted_symbol"
+      },
+      "named": true,
+      "value": "quoted_symbol"
+    },
+    "_incomplete_cst_quote": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_single_quote"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_pending_child_end"
         }
       ]
     },
@@ -777,12 +870,21 @@
                 }
               },
               {
-                "type": "FIELD",
-                "name": "attribute",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "attribute"
-                }
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "FIELD",
+                    "name": "attribute",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "attribute"
+                    }
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_line_end"
+                  }
+                ]
               },
               {
                 "type": "SYMBOL",
@@ -984,6 +1086,15 @@
                                             },
                                             "named": true,
                                             "value": "syntax_issue"
+                                          },
+                                          {
+                                            "type": "ALIAS",
+                                            "content": {
+                                              "type": "SYMBOL",
+                                              "name": "_attribute_text_incomplete_syntax"
+                                            },
+                                            "named": true,
+                                            "value": "syntax_issue"
                                           }
                                         ]
                                       }
@@ -1010,10 +1121,6 @@
               ]
             }
           ]
-        },
-        {
-          "type": "SYMBOL",
-          "name": "_line_end"
         }
       ]
     },
@@ -1251,10 +1358,6 @@
           "name": "field_child"
         },
         {
-          "type": "SYMBOL",
-          "name": "quoted_symbol"
-        },
-        {
           "type": "FIELD",
           "name": "issue",
           "content": {
@@ -1264,25 +1367,16 @@
                 "type": "ALIAS",
                 "content": {
                   "type": "SYMBOL",
-                  "name": "_child_name_invalid_syntax"
+                  "name": "_child_symbol_invalid_syntax"
                 },
                 "named": true,
                 "value": "syntax_issue"
-              }
-            ]
-          }
-        },
-        {
-          "type": "FIELD",
-          "name": "issue",
-          "content": {
-            "type": "CHOICE",
-            "members": [
+              },
               {
                 "type": "ALIAS",
                 "content": {
                   "type": "SYMBOL",
-                  "name": "_semicolon_invalid_syntax"
+                  "name": "_child_symbol_incomplete_syntax"
                 },
                 "named": true,
                 "value": "syntax_issue"
@@ -1327,13 +1421,57 @@
       "type": "SYMBOL",
       "name": "s_expression"
     },
-    "_child_name": {
-      "type": "SYMBOL",
-      "name": "node_type"
+    "_incomplete_extra_tree": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_pending_tree_start"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "s_expression"
+        }
+      ]
     },
-    "_semicolon": {
-      "type": "STRING",
-      "value": ";"
+    "_child_symbol": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "node_type"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "quoted_symbol"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_single_quote"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_semicolon"
+          },
+          "named": false,
+          "value": ";"
+        }
+      ]
+    },
+    "_incomplete_child_symbol": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_child_symbol"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_pending_child_end"
+        }
+      ]
     },
     "node_type": {
       "type": "CHOICE",
@@ -1399,6 +1537,15 @@
                       "content": {
                         "type": "SYMBOL",
                         "name": "_missing_field_name_invalid_syntax"
+                      },
+                      "named": true,
+                      "value": "syntax_issue"
+                    },
+                    {
+                      "type": "ALIAS",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "_missing_field_name_incomplete_syntax"
                       },
                       "named": true,
                       "value": "syntax_issue"
@@ -1504,6 +1651,15 @@
                   },
                   "named": true,
                   "value": "syntax_issue"
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_cst_text_incomplete_syntax"
+                  },
+                  "named": true,
+                  "value": "syntax_issue"
                 }
               ]
             }
@@ -1593,6 +1749,15 @@
                       "content": {
                         "type": "SYMBOL",
                         "name": "_cst_text_invalid_syntax"
+                      },
+                      "named": true,
+                      "value": "syntax_issue"
+                    },
+                    {
+                      "type": "ALIAS",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "_cst_text_incomplete_syntax"
                       },
                       "named": true,
                       "value": "syntax_issue"
@@ -1863,6 +2028,15 @@
                     },
                     "named": true,
                     "value": "syntax_issue"
+                  },
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_missing_field_name_incomplete_syntax"
+                    },
+                    "named": true,
+                    "value": "syntax_issue"
                   }
                 ]
               }
@@ -1870,13 +2044,8 @@
           ]
         },
         {
-          "type": "ALIAS",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_colon"
-          },
-          "named": false,
-          "value": ":"
+          "type": "SYMBOL",
+          "name": "_row_colon"
         }
       ]
     },
@@ -1918,13 +2087,8 @@
                       }
                     },
                     {
-                      "type": "ALIAS",
-                      "content": {
-                        "type": "SYMBOL",
-                        "name": "_colon"
-                      },
-                      "named": false,
-                      "value": ":"
+                      "type": "SYMBOL",
+                      "name": "_row_colon"
                     },
                     {
                       "type": "CHOICE",
@@ -1952,6 +2116,33 @@
                             },
                             "named": true,
                             "value": "quoted_symbol"
+                          }
+                        },
+                        {
+                          "type": "FIELD",
+                          "name": "issue",
+                          "content": {
+                            "type": "CHOICE",
+                            "members": [
+                              {
+                                "type": "ALIAS",
+                                "content": {
+                                  "type": "SYMBOL",
+                                  "name": "_cst_quote_invalid_syntax"
+                                },
+                                "named": true,
+                                "value": "syntax_issue"
+                              },
+                              {
+                                "type": "ALIAS",
+                                "content": {
+                                  "type": "SYMBOL",
+                                  "name": "_cst_quote_incomplete_syntax"
+                                },
+                                "named": true,
+                                "value": "syntax_issue"
+                              }
+                            ]
                           }
                         },
                         {
@@ -2039,6 +2230,33 @@
                         "type": "ALIAS",
                         "content": {
                           "type": "SYMBOL",
+                          "name": "_cst_quote_invalid_syntax"
+                        },
+                        "named": true,
+                        "value": "syntax_issue"
+                      },
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_cst_quote_incomplete_syntax"
+                        },
+                        "named": true,
+                        "value": "syntax_issue"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "FIELD",
+                  "name": "issue",
+                  "content": {
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
                           "name": "_unclosed_quote_invalid_syntax"
                         },
                         "named": true,
@@ -2098,6 +2316,15 @@
                 "content": {
                   "type": "SYMBOL",
                   "name": "_cst_text_invalid_syntax"
+                },
+                "named": true,
+                "value": "syntax_issue"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_cst_text_incomplete_syntax"
                 },
                 "named": true,
                 "value": "syntax_issue"
@@ -2185,35 +2412,122 @@
         }
       ]
     },
-    "position": {
+    "_row_colon": {
       "type": "SEQ",
       "members": [
         {
-          "type": "FIELD",
-          "name": "row",
+          "type": "REPEAT",
           "content": {
-            "type": "SYMBOL",
-            "name": "integer"
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_damaged_colon"
+              },
+              {
+                "type": "FIELD",
+                "name": "issue",
+                "content": {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "ALIAS",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "_decode_invalid_syntax"
+                      },
+                      "named": true,
+                      "value": "syntax_issue"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_damaged_end"
+              }
+            ]
           }
         },
         {
-          "type": "CHOICE",
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_colon"
+          },
+          "named": false,
+          "value": ":"
+        }
+      ]
+    },
+    "position": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SEQ",
           "members": [
             {
-              "type": "SEQ",
+              "type": "CHOICE",
               "members": [
                 {
-                  "type": "ALIAS",
+                  "type": "FIELD",
+                  "name": "row",
                   "content": {
                     "type": "SYMBOL",
-                    "name": "_colon"
-                  },
-                  "named": false,
-                  "value": ":"
+                    "name": "integer"
+                  }
                 },
                 {
-                  "type": "CHOICE",
+                  "type": "FIELD",
+                  "name": "issue",
+                  "content": {
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_missing_position_row_invalid_syntax"
+                        },
+                        "named": true,
+                        "value": "syntax_issue"
+                      },
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_missing_position_row_incomplete_syntax"
+                        },
+                        "named": true,
+                        "value": "syntax_issue"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_row_colon"
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SEQ",
                   "members": [
+                    {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "_stray_bytes"
+                        },
+                        {
+                          "type": "BLANK"
+                        }
+                      ]
+                    },
                     {
                       "type": "FIELD",
                       "name": "column",
@@ -2221,37 +2535,50 @@
                         "type": "SYMBOL",
                         "name": "integer"
                       }
-                    },
-                    {
-                      "type": "FIELD",
-                      "name": "issue",
-                      "content": {
-                        "type": "CHOICE",
-                        "members": [
-                          {
-                            "type": "ALIAS",
-                            "content": {
-                              "type": "SYMBOL",
-                              "name": "_missing_position_column_invalid_syntax"
-                            },
-                            "named": true,
-                            "value": "syntax_issue"
-                          },
-                          {
-                            "type": "ALIAS",
-                            "content": {
-                              "type": "SYMBOL",
-                              "name": "_missing_position_column_incomplete_syntax"
-                            },
-                            "named": true,
-                            "value": "syntax_issue"
-                          }
-                        ]
-                      }
                     }
                   ]
+                },
+                {
+                  "type": "FIELD",
+                  "name": "issue",
+                  "content": {
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_missing_position_column_invalid_syntax"
+                        },
+                        "named": true,
+                        "value": "syntax_issue"
+                      },
+                      {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_missing_position_column_incomplete_syntax"
+                        },
+                        "named": true,
+                        "value": "syntax_issue"
+                      }
+                    ]
+                  }
                 }
               ]
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "row",
+              "content": {
+                "type": "SYMBOL",
+                "name": "integer"
+              }
             },
             {
               "type": "FIELD",
@@ -2504,6 +2831,42 @@
       "named": true,
       "value": "incomplete_syntax"
     },
+    "_missing_position_row_invalid_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_invalid_syntax_missing_position_row"
+      },
+      "named": true,
+      "value": "missing_position_row"
+    },
+    "_missing_position_row_invalid_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_missing_position_row_invalid_syntax_reason"
+      },
+      "named": true,
+      "value": "invalid_syntax"
+    },
+    "_missing_position_row_incomplete_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_incomplete_syntax_missing_position_row"
+      },
+      "named": true,
+      "value": "missing_position_row"
+    },
+    "_missing_position_row_incomplete_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_missing_position_row_incomplete_syntax_reason"
+      },
+      "named": true,
+      "value": "incomplete_syntax"
+    },
     "_missing_position_separator_invalid_syntax_reason": {
       "type": "ALIAS",
       "content": {
@@ -2702,6 +3065,24 @@
       "named": true,
       "value": "invalid_syntax"
     },
+    "_missing_field_name_incomplete_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_incomplete_syntax_missing_field_name"
+      },
+      "named": true,
+      "value": "missing_field_name"
+    },
+    "_missing_field_name_incomplete_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_missing_field_name_incomplete_syntax_reason"
+      },
+      "named": true,
+      "value": "incomplete_syntax"
+    },
     "_output_fragment_invalid_syntax_reason": {
       "type": "ALIAS",
       "content": {
@@ -2719,6 +3100,24 @@
       },
       "named": true,
       "value": "invalid_syntax"
+    },
+    "_output_fragment_incomplete_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_incomplete_fragment"
+      },
+      "named": true,
+      "value": "unexpected_output"
+    },
+    "_output_fragment_incomplete_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_output_fragment_incomplete_syntax_reason"
+      },
+      "named": true,
+      "value": "incomplete_syntax"
     },
     "_extra_tree_invalid_syntax_reason": {
       "type": "ALIAS",
@@ -2738,41 +3137,59 @@
       "named": true,
       "value": "invalid_syntax"
     },
-    "_child_name_invalid_syntax_reason": {
+    "_extra_tree_incomplete_syntax_reason": {
       "type": "ALIAS",
       "content": {
         "type": "SYMBOL",
-        "name": "_child_name"
+        "name": "_incomplete_extra_tree"
+      },
+      "named": true,
+      "value": "extra_expected_tree"
+    },
+    "_extra_tree_incomplete_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_extra_tree_incomplete_syntax_reason"
+      },
+      "named": true,
+      "value": "incomplete_syntax"
+    },
+    "_child_symbol_invalid_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_child_symbol"
       },
       "named": true,
       "value": "unexpected_child_symbol"
     },
-    "_child_name_invalid_syntax": {
+    "_child_symbol_invalid_syntax": {
       "type": "ALIAS",
       "content": {
         "type": "SYMBOL",
-        "name": "_child_name_invalid_syntax_reason"
+        "name": "_child_symbol_invalid_syntax_reason"
       },
       "named": true,
       "value": "invalid_syntax"
     },
-    "_semicolon_invalid_syntax_reason": {
+    "_child_symbol_incomplete_syntax_reason": {
       "type": "ALIAS",
       "content": {
         "type": "SYMBOL",
-        "name": "_semicolon"
+        "name": "_incomplete_child_symbol"
       },
       "named": true,
       "value": "unexpected_child_symbol"
     },
-    "_semicolon_invalid_syntax": {
+    "_child_symbol_incomplete_syntax": {
       "type": "ALIAS",
       "content": {
         "type": "SYMBOL",
-        "name": "_semicolon_invalid_syntax_reason"
+        "name": "_child_symbol_incomplete_syntax_reason"
       },
       "named": true,
-      "value": "invalid_syntax"
+      "value": "incomplete_syntax"
     },
     "_unclosed_quote_invalid_syntax_reason": {
       "type": "ALIAS",
@@ -2864,6 +3281,60 @@
       "named": true,
       "value": "invalid_syntax"
     },
+    "_cst_text_incomplete_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_incomplete_fragment"
+      },
+      "named": true,
+      "value": "invalid_cst_text"
+    },
+    "_cst_text_incomplete_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_cst_text_incomplete_syntax_reason"
+      },
+      "named": true,
+      "value": "incomplete_syntax"
+    },
+    "_cst_quote_invalid_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_single_quote"
+      },
+      "named": true,
+      "value": "invalid_cst_text"
+    },
+    "_cst_quote_invalid_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_cst_quote_invalid_syntax_reason"
+      },
+      "named": true,
+      "value": "invalid_syntax"
+    },
+    "_cst_quote_incomplete_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_incomplete_cst_quote"
+      },
+      "named": true,
+      "value": "invalid_cst_text"
+    },
+    "_cst_quote_incomplete_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_cst_quote_incomplete_syntax_reason"
+      },
+      "named": true,
+      "value": "incomplete_syntax"
+    },
     "_decode_invalid_syntax_reason": {
       "type": "ALIAS",
       "content": {
@@ -2899,6 +3370,24 @@
       },
       "named": true,
       "value": "invalid_syntax"
+    },
+    "_attribute_text_incomplete_syntax_reason": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_incomplete_attribute_text"
+      },
+      "named": true,
+      "value": "unexpected_attribute_text"
+    },
+    "_attribute_text_incomplete_syntax": {
+      "type": "ALIAS",
+      "content": {
+        "type": "SYMBOL",
+        "name": "_attribute_text_incomplete_syntax_reason"
+      },
+      "named": true,
+      "value": "incomplete_syntax"
     }
   },
   "extras": [
@@ -3013,6 +3502,14 @@
     },
     {
       "type": "SYMBOL",
+      "name": "_invalid_syntax_missing_position_row"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_incomplete_syntax_missing_position_row"
+    },
+    {
+      "type": "SYMBOL",
       "name": "_invalid_syntax_missing_position_separator"
     },
     {
@@ -3057,7 +3554,15 @@
     },
     {
       "type": "SYMBOL",
+      "name": "_incomplete_syntax_missing_field_name"
+    },
+    {
+      "type": "SYMBOL",
       "name": "_output_fragment"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_incomplete_fragment"
     },
     {
       "type": "SYMBOL",
@@ -3109,11 +3614,19 @@
     },
     {
       "type": "SYMBOL",
+      "name": "_incomplete_attribute_tail"
+    },
+    {
+      "type": "SYMBOL",
       "name": "_colon"
     },
     {
       "type": "SYMBOL",
       "name": "_hyphen"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_semicolon"
     },
     {
       "type": "SYMBOL",
@@ -3125,7 +3638,11 @@
     },
     {
       "type": "SYMBOL",
-      "name": "_quote_start"
+      "name": "_double_quote_start"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_single_quote_start"
     },
     {
       "type": "SYMBOL",
@@ -3138,6 +3655,18 @@
     {
       "type": "SYMBOL",
       "name": "_damaged_word"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_damaged_colon"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_pending_tree_start"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_pending_child_end"
     },
     {
       "type": "SYMBOL",
@@ -3161,7 +3690,8 @@
     }
   ],
   "inline": [
-    "_sexp_child"
+    "_sexp_child",
+    "_row_colon"
   ],
   "supertypes": [],
   "reserved": {}

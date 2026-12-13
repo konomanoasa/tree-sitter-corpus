@@ -36,12 +36,17 @@ test("a case preserves the input through the last longest matching divider", () 
   }
 });
 
-test("multiline test names retain inner whitespace and leave their margins in the header", () => {
+test("test names and header text retain inner whitespace and leave their margins in the header", () => {
   for (const newline of ["\n", "\r\n"]) {
     const title = ["First  ", "　Second"].join(newline);
     const prefix = `===${newline} \t　`;
+    const note = "Note\t　here";
     const source =
-      prefix + title + ["\t ", ":skip", "===", "x", "---"].join(newline);
+      prefix +
+      title +
+      ["\t ", ":skip", " \t　", `　${note} \t　`, "===", "x", "---"].join(
+        newline,
+      );
     const [entry] = cases(source);
     const header = entry.childForFieldName("header");
     assert.ok(header);
@@ -53,6 +58,13 @@ test("multiline test names retain inner whitespace and leave their margins in th
       [prefix.length, prefix.length + title.length],
     );
     assert.equal(header.childForFieldName("attribute")?.text, ":skip");
+    const start = source.indexOf(note);
+    assert.deepEqual(
+      header
+        .descendantsOfType("header_text")
+        .map((node) => [node.text, node.startIndex, node.endIndex]),
+      [[note, start, start + note.length]],
+    );
     assert.deepEqual(entry.descendantsOfType("syntax_issue"), []);
   }
 });
@@ -72,6 +84,47 @@ test("a rejected header inside the body stays in the input before the next valid
       ["y", "(n)"],
     ],
   );
+});
+
+test("a blank final line keeps the first header open until a line break rejects it", () => {
+  for (const [source, name] of [
+    ["===\n \t"],
+    ["===\nName\n　", "Name"],
+    ["===\r\nName\r\n \r", "Name"],
+  ]) {
+    const [entry] = cases(source);
+    assert.equal(
+      entry.childForFieldName("header")?.childForFieldName("name")?.text,
+      name,
+    );
+    const issues = entry.descendantsOfType("syntax_issue");
+    assert.deepEqual(
+      issues.map((issue) => [issue.parent?.type, issue.toString()]),
+      [["header", "(syntax_issue (incomplete_syntax (missing_header_close)))"]],
+    );
+    assert.equal(issues[0].startIndex, source.length);
+    const [repaired] = cases(`${source}Title\n===\nx\n---\n(r)`);
+    assert.deepEqual(repaired.descendantsOfType("syntax_issue"), []);
+    assert.deepEqual(cases(`${source}\n`), []);
+  }
+});
+
+test("an unclosed header at EOF follows the preamble that holds rejected candidates", () => {
+  for (const suffix of ["", "X"]) {
+    const rejected = `===${suffix}\nFirst\n\n===${suffix}\n \nnote\n`;
+    const [entry, ...others] = cases(`${rejected}===${suffix}\nLast`);
+    assert.deepEqual(others, []);
+    assert.equal(entry.previousNamedSibling?.type, "preamble");
+    assert.equal(entry.previousNamedSibling?.text, rejected);
+    assert.equal(
+      entry.childForFieldName("header")?.childForFieldName("name")?.text,
+      "Last",
+    );
+    assert.deepEqual(
+      entry.descendantsOfType("syntax_issue").map((issue) => issue.toString()),
+      ["(syntax_issue (incomplete_syntax (missing_header_close)))"],
+    );
+  }
 });
 
 test("only matching suffixed markers delimit the input and comparison restarts at the next case", () => {
@@ -169,6 +222,13 @@ test("missing constructs retain their owner and distinguish EOF from a closed bo
     ],
     ["===\nName", "header", "incomplete_syntax", "missing_header_close", 8],
     [
+      "===-X\nT\n===-X\nx",
+      "test_case",
+      "invalid_syntax",
+      "missing_divider",
+      15,
+    ],
+    [
       `${header}x\n===\nNext\n===\ny\n---\n(n)`,
       "test_case",
       "invalid_syntax",
@@ -188,6 +248,243 @@ test("missing constructs retain their owner and distinguish EOF from a closed bo
   }
 });
 
+test("appending to an unfinished spelling resolves its issue without changing earlier input", () => {
+  function check(prefix, owner, reason, examples) {
+    for (const [text, append, ...spellings] of examples) {
+      const source = prefix + text;
+      const [entry] = cases(source);
+      const problems = entry.descendantsOfType(reason);
+      assert.deepEqual(
+        problems.map((node) => node.text),
+        spellings,
+        source,
+      );
+      for (const problem of problems) {
+        assert.equal(problem.parent?.type, "incomplete_syntax", source);
+        const issue = problem.parent?.parent;
+        assert.equal(issue?.parent?.type, owner, source);
+        assert.equal(issue?.text, problem.text, source);
+      }
+      const repaired = cases(source + append);
+      assert.ok(repaired.length, source);
+      for (const node of repaired)
+        assert.equal(node.descendantsOfType("syntax_issue").length, 0, source);
+    }
+  }
+  const header = "===\nT\n";
+  const output = `${header}===\nx\n---\n`;
+  const cst = `${header}:cst\n===\nx\n---\n`;
+  const marked = "===XY\nT\n===XY\nx\n----XY\n";
+  check(output, "s_expression", "unexpected_child_symbol", [
+    ["(a b", ": (c))", "b"],
+    ["(a b \r\n ; note", "\n: (c))", "b"],
+    ['(MISSING "x" y z', '")', "y", "z"],
+    [`(UNEXPECTED 'x' ; "y"`, "')", ";", '"y"'],
+    ['(MISSING "x" ":" z', '")', '":"', "z"],
+  ]);
+  check(header, "attribute", "unexpected_attribute_text", [
+    [":language(x) tail", ")\n===\nx\n---\n(r)", "tail"],
+    [":platform(x) tail \t", ")\n===\nx\n---\n(r)", "tail"],
+  ]);
+  check(output, "test_case", "unexpected_output", [["-", "--\n(r)", "-"]]);
+  check(marked, "test_case", "unexpected_output", [
+    ["----X", "Y\n(r)", "----X"],
+    ["(a)\n==", "=XY\nNext\n===XY\ny\n---XY\n(b)", "=="],
+    ["(a)\n===XY\nNext\n  ", "Title\n===XY\ny\n---XY\n(b)", "===XY", "Next"],
+  ]);
+  check(cst, "cst_output", "invalid_cst_text", [
+    ["--", "-\n0:0 - 0:1 word", "--"],
+    ['0:0 - 0:0 MISSING: "x"\ntail', '"', "tail"],
+  ]);
+  check(cst, "cst_entry", "invalid_cst_text", [
+    ['0:0 - 0:0 MISSING: "x" tail', '"', "tail"],
+  ]);
+});
+
+test("closed constructs and fragments that cannot become the selected marker stay invalid", () => {
+  const header = "===\nT\n";
+  const output = `${header}===\nx\n---\n`;
+  const marked = "===XY\nT\n===XY\nx\n----XY\n";
+  for (const [source, reason, spelling] of [
+    [`${output}(a b)\n-`, "unexpected_child_symbol", "b"],
+    [`${output}(a b (c)`, "unexpected_child_symbol", "b"],
+    [`${output}(a "b"`, "unexpected_child_symbol", '"b"'],
+    [`${output}(MISSING "x" y "a" )" z`, "unexpected_child_symbol", "y"],
+    [`${header}:language(x) tail\r\n`, "unexpected_attribute_text", "tail"],
+    [`${output}junk`, "unexpected_output", "junk"],
+    [`${output} -`, "unexpected_output", "-"],
+    [`${output}-\r`, "unexpected_output", "-"],
+    [`${output}(a)\n===\nTitle\n\n`, "unexpected_output", "==="],
+    [`${marked}---X`, "unexpected_output", "---X"],
+    [`${marked}----Z`, "unexpected_output", "----Z"],
+    [
+      `${header}:cst\n===\nx\n---\n0:0 - 0:0 MISSING: "x" tail\n1:0 - 1:0 node`,
+      "invalid_cst_text",
+      "tail",
+    ],
+  ]) {
+    const [problem] = cases(source)[0].descendantsOfType(reason);
+    assert.ok(problem, source);
+    assert.equal(problem.parent?.type, "invalid_syntax", source);
+    assert.equal(problem.text, spelling, source);
+  }
+});
+
+test("an unfinished next header leaves its lines incomplete inside an open expected tree", () => {
+  const source = '===\nT\n===\nx\n---\n(a ;\n===\nName "quoted" ; field: (b)';
+  for (const [end, outcome] of [
+    ["", "incomplete_syntax"],
+    ["\n\n", "invalid_syntax"],
+  ]) {
+    const [entry] = cases(source + end);
+    assert.deepEqual(
+      entry
+        .descendantsOfType("unexpected_child_symbol")
+        .map((problem) => [problem.text, problem.parent?.type]),
+      [
+        [";", "invalid_syntax"],
+        ["===", outcome],
+        ["Name", outcome],
+        ['"quoted"', outcome],
+        [";", outcome],
+      ],
+    );
+    assert.equal(entry.descendantsOfType("field_name")[0]?.text, "field");
+  }
+});
+
+test("a pending header covers nested issues in both expected output formats", () => {
+  for (const { output, title, reasons } of [
+    {
+      output: "===\nx\n---\n(a)",
+      title: 'Call (r : () f:) (MISSING "x\nNext)',
+      reasons: [
+        "unexpected_output",
+        "unexpected_output",
+        "extra_expected_tree",
+        "missing_field_name",
+        "missing_node_type",
+        "missing_field_child",
+        "extra_expected_tree",
+        "unclosed_quoted_symbol",
+        "unexpected_child_symbol",
+      ],
+    },
+    {
+      output: "===\nx\n---\n(a)",
+      title: "Call\n---\n(b) (c)",
+      reasons: ["extra_expected_tree"],
+    },
+    {
+      output: ":cst\n===\nx\n---\n0:0 - 0:1 a",
+      title: "0:\n:3 - 0:1 : x\n1:0 - 1:1 `x\n2:0 - 2:1 MISSING: 'abc'",
+      reasons: [
+        "invalid_cst_text",
+        "missing_position_column",
+        "missing_range_separator",
+        "missing_end_position",
+        "missing_cst_node",
+        "missing_position_row",
+        "missing_field_name",
+        "unclosed_source_text",
+        "invalid_cst_text",
+      ],
+    },
+  ]) {
+    const source = `===\nT\n${output}\n===\n${title}`;
+    for (const [tail, outcome] of [
+      ["", "incomplete_syntax"],
+      ["\n\n", "invalid_syntax"],
+    ]) {
+      const [entry] = cases(source + tail);
+      assert.deepEqual(
+        entry
+          .descendantsOfType("syntax_issue")
+          .map((issue) => [
+            issue.firstNamedChild?.type,
+            issue.firstNamedChild?.firstNamedChild?.type,
+          ]),
+        reasons.map((reason) => [outcome, reason]),
+      );
+    }
+    const [first, next] = cases(`${source}\n===\ny\n---\n(b)`);
+    assert.deepEqual(first.descendantsOfType("syntax_issue"), []);
+    assert.equal(next.descendantsOfType("test_name")[0]?.text, title);
+  }
+});
+
+test("a closed missing symbol that can grow to EOF keeps the problems after it incomplete", () => {
+  const source =
+    "===\nRows\n:cst\n===\nx\n---\n0:0 - 0:0 MISSING: \"x\" `open\n1\n:2 :\n3: 'y'";
+  const reasons = [
+    "unclosed_source_text",
+    "missing_position_separator",
+    "missing_range_separator",
+    "missing_end_position",
+    "missing_cst_node",
+    "missing_position_row",
+    "missing_range_separator",
+    "missing_end_position",
+    "missing_field_name",
+    "missing_cst_node",
+    "missing_position_column",
+    "missing_range_separator",
+    "missing_end_position",
+    "invalid_cst_text",
+  ];
+  for (const [end, outcome] of [
+    ["", "incomplete_syntax"],
+    ["\n4:0 - 4:1 next", "invalid_syntax"],
+  ]) {
+    const [entry] = cases(source + end);
+    assert.deepEqual(
+      entry
+        .descendantsOfType("syntax_issue")
+        .map((issue) => [
+          issue.firstNamedChild?.type,
+          issue.firstNamedChild?.firstNamedChild?.type,
+        ]),
+      reasons.map((reason) => [outcome, reason]),
+    );
+  }
+  const [repaired] = cases(`${source}"`);
+  assert.deepEqual(repaired.descendantsOfType("syntax_issue"), []);
+});
+
+test("a pending header leaves earlier extra trees and missing field children invalid", () => {
+  const source = "===\nT\n===\nx\n---\n(a) (before f:\n===\nCall (simple)";
+  for (const tail of ["", "\n===\ny\n---\n(b)"]) {
+    const [entry] = cases(source + tail);
+    for (const reason of ["extra_expected_tree", "missing_field_child"]) {
+      const [problem] = entry.descendantsOfType(reason);
+      assert.equal(problem.parent?.type, "invalid_syntax", reason);
+    }
+  }
+});
+
+test("a printed symbol ends at its first spaced quote when no later quote closes it", () => {
+  for (const [output, symbol, ...children] of [
+    ['(MISSING "")" x)', '"")"', "x"],
+    ['(MISSING "x" y (a "b"))', '"x"', "y", '"b"'],
+    ['(MISSING "x" y ( a"b"))', '"x"', "y", '"b"'],
+    ['(MISSING "x" y (a (b) "c"))', '"x"', "y", '"c"'],
+  ]) {
+    const [entry] = cases(`===\nT\n===\nx\n---\n${output}\n`);
+    const tree = entry.childForFieldName("expected");
+    assert.equal(tree?.text, output);
+    assert.equal(tree.childForFieldName("symbol")?.text, symbol);
+    assert.deepEqual(
+      entry.descendantsOfType("syntax_issue").map((issue) => issue.text),
+      children,
+    );
+  }
+  const [unclosed] = cases('===\nT\n===\nx\n---\n(MISSING ""("x\n');
+  assert.equal(
+    unclosed.descendantsOfType("unclosed_quoted_symbol")[0]?.text,
+    '""("x',
+  );
+});
+
 test("attribute arguments retain internal parentheses and spaces through the last closing parenthesis", () => {
   const [entry] = cases(
     "===\nParams\n:language(a)b)\n:platform( x(y )\n:language(ok)  a tail \t\n===\nx\n---\n(r)",
@@ -200,6 +497,7 @@ test("attribute arguments retain internal parentheses and spaces through the las
     attrs.map((attr) => attr.childForFieldName("argument")?.text),
     ["a)b", " x(y ", "ok"],
   );
+  assert.equal(attrs[2].text, ":language(ok)  a tail");
   const issue = attrs[2].childForFieldName("issue");
   assert.equal(issue?.text, "a tail");
   assert.equal(
@@ -211,7 +509,13 @@ test("attribute arguments retain internal parentheses and spaces through the las
 test("language and platform retain written arguments when parentheses or values are omitted", () => {
   for (const eol of ["\n", "\r\n"]) {
     for (const name of ["language", "platform"]) {
-      const lines = [`:${name}`, `:${name}()`, `:${name}(`, `:${name}(probe`];
+      const lines = [
+        `:${name} \t`,
+        `:${name}() \t`,
+        `:${name}(`,
+        `:${name}(probe \t`,
+        `:${name}( \t`,
+      ];
       const [entry] = cases(
         ["===", "A", ...lines, "===", "x", "---", "(r)"].join(eol),
       );
@@ -219,11 +523,17 @@ test("language and platform retain written arguments when parentheses or values 
       const attrs = entry.descendantsOfType("attribute");
       assert.deepEqual(
         attrs.map((attr) => attr.text),
-        lines,
+        [
+          `:${name}`,
+          `:${name}()`,
+          `:${name}(`,
+          `:${name}(probe \t`,
+          `:${name}( \t`,
+        ],
       );
       assert.deepEqual(
         attrs.map((attr) => attr.childForFieldName("argument")?.text),
-        [undefined, undefined, undefined, "probe"],
+        [undefined, undefined, undefined, "probe \t", " \t"],
       );
     }
   }
@@ -286,7 +596,7 @@ test("flag attributes retain their effect and attached text without an argument 
       "===",
       "Displayed",
       ":fail-fast()",
-      ":cst(bad) tail",
+      ":cst(bad) tail \t",
       "===",
       "z",
       "---",
@@ -369,9 +679,24 @@ test("CST distinguishes a node or field named MISSING from a printed missing mar
     ["0:0 - 0:1   MISSING `m`", undefined, undefined, "MISSING"],
     ["0:0 - 0:1   name: MISSING", "name", undefined, "MISSING"],
     ["0:0 - 0:1   MISSING: label", "MISSING", undefined, "label"],
+    ["0:0 - 0:1   MISSING : label", "MISSING", undefined, "label"],
     ['0:1 - 0:1   MISSING: MISSING: """', "MISSING", "MISSING", '"""'],
     ['0:1 - 0:1   MISSING: "");"', undefined, "MISSING", '"");"'],
+    ['0:1 - 0:1   MISSING : "");"', undefined, "MISSING", '"");"'],
     ['0:1 - 0:1   MISSING: "" `"', undefined, "MISSING", '"" `"'],
+    [
+      '0:1 - 0:1   op: MISSING: "x"\r\n\n  1:2"',
+      "op",
+      "MISSING",
+      '"x"\r\n\n  1:2"',
+    ],
+    [
+      '0:1 - 0:1   MISSING: "\n1 - 2:3\n: - 2:3\n1 2:3 - \n1:2 3 -"',
+      undefined,
+      "MISSING",
+      '"\n1 - 2:3\n: - 2:3\n1 2:3 - \n1:2 3 -"',
+    ],
+    ['  0:1 - 0:2   "+"', undefined, undefined, '"+"'],
   ];
   const [entry] = cases(
     `===\nPrinted\n:cst\n===\nx\n---\n${rows.map(([line]) => line).join("\n")}`,
@@ -387,6 +712,65 @@ test("CST distinguishes a node or field named MISSING from a printed missing mar
       ),
     rows.map((row) => row.slice(1)),
   );
+});
+
+test("an unclosed missing symbol stops before the next coordinate or case and stays incomplete at EOF", () => {
+  const prefix = "===X\nRows\n:cst\n===X\nx\n---X\n0:0 - 0:0 MISSING: ";
+  const symbol = '"x\r\ny';
+  for (const [suffix, outcome, next, ...reasons] of [
+    ['\r\n  1:0 - 1:1 ")"', "invalid_syntax", '")"'],
+    ['\n  1: - 1:1 "y"', "invalid_syntax", '"y"', "missing_position_column"],
+    ['\n  :1 - 1:1 "y"', "invalid_syntax", '"y"', "missing_position_row"],
+    ['\n===X\nNext "\n===X\ny\n---X\n(next)', "invalid_syntax", "(next)"],
+    ["", "incomplete_syntax", undefined],
+  ]) {
+    const [entry, following] = cases(prefix + symbol + suffix);
+    const [row, later] = entry.descendantsOfType("cst_entry");
+    const issue = row.childForFieldName("issue");
+    assert.ok(issue, suffix);
+    assert.equal(issue.firstNamedChild?.type, outcome, suffix);
+    assert.equal(issue.text, symbol);
+    assert.deepEqual(
+      entry
+        .descendantsOfType("syntax_issue")
+        .map((n) => n.firstNamedChild?.firstNamedChild?.type),
+      ["unclosed_quoted_symbol", ...reasons],
+      suffix,
+    );
+    assert.equal(
+      later?.childForFieldName("node")?.text ??
+        following?.childForFieldName("expected")?.text,
+      next,
+    );
+  }
+});
+
+test("a missing CST row number leaves the column and the following node in place", () => {
+  for (const [line, field, column, node] of [
+    ["0:0 - :1 a", "end", "1", "a"],
+    ["  :　12 - 3:4 name: b", "start", "12", "b"],
+  ]) {
+    const [entry] = cases(`===\nRows\n:cst\n===\nx\n---\n${line}`);
+    const [row] = entry.descendantsOfType("cst_entry");
+    assert.equal(row.childForFieldName("node")?.text, node);
+    const position = row.childForFieldName(field);
+    assert.ok(position);
+    assert.equal(position.childForFieldName("row"), null);
+    assert.equal(position.childForFieldName("column")?.text, column);
+    const colon = position.child(1);
+    assert.equal(colon?.type, ":");
+    const issue = position.childForFieldName("issue");
+    assert.ok(issue);
+    assert.equal(entry.descendantsOfType("syntax_issue").length, 1);
+    const outcome = issue.firstNamedChild;
+    assert.equal(outcome?.type, "invalid_syntax");
+    const reason = outcome.firstNamedChild;
+    assert.equal(reason?.type, "missing_position_row");
+    for (const part of [issue, outcome, reason]) {
+      assert.equal(part.startIndex, colon.startIndex);
+      assert.equal(part.endIndex, colon.startIndex);
+    }
+  }
 });
 
 test("the CST display preserves recovery markers and confines an incomplete coordinate to its own line", () => {
@@ -471,7 +855,7 @@ test("invalid CST row content stays on its line and later cases retain their exp
     "0:0 - 1:0 : node",
     "0:0 - 1:0 g: `y`",
     "0:0 - 1:0 `\\`` `z`",
-    "junk 5:0 - 8:1 midline",
+    "junk 5:0 - :1 midline",
     " ; note",
     "　2:0 - 2:1 final",
   ];
@@ -518,7 +902,7 @@ test("invalid CST row content stays on its line and later cases retain their exp
   );
   assert.deepEqual(
     output.childrenForFieldName("issue").map((issue) => issue.text),
-    ["junk", "5:0", "-", "8:1", "midline", ";", "note"],
+    ["junk", "5:0", "-", ":1", "midline", ";", "note"],
   );
   assert.equal(next.childForFieldName("expected")?.text, "(next)");
 });
@@ -530,6 +914,49 @@ test("a skipped case can omit its expected output before the next header", () =>
   assert.equal(skipped.childForFieldName("expected"), null);
   assert.equal(skipped.childForFieldName("issue"), null);
   assert.equal(active.childForFieldName("expected")?.text, "(b)");
+});
+
+test("spacing between tokens preserves S-expression and CST structure", () => {
+  const leaf = "(s_expression type: (node_type))";
+  const position = "(position row: (integer) column: (integer))";
+  for (const output of [
+    "(root (a) (b) name: (word))",
+    "( root (a)(b) name:(word))",
+    "(root (a) (b) name : (word))",
+  ]) {
+    const [entry] = cases(`===\nTree\n===\nx\n---\n${output}`);
+    assert.deepEqual(entry.descendantsOfType("syntax_issue"), [], output);
+    assert.equal(
+      entry.childForFieldName("expected")?.toString(),
+      `(s_expression type: (node_type) ${leaf} ${leaf} (field_child name: (field_name) child: ${leaf}))`,
+      output,
+    );
+  }
+  for (const output of ["0:1 - 0:2 •a", "0 : 1 - 0 : 2 • a", "0:1-0:2 • a"]) {
+    const [entry] = cases(`===\nRow\n:cst\n===\nx\n---\n${output}`);
+    assert.deepEqual(entry.descendantsOfType("syntax_issue"), [], output);
+    assert.equal(
+      entry.childForFieldName("expected")?.toString(),
+      `(cst_output (cst_entry start: ${position} end: ${position} error: (error_marker) node: (node_type)))`,
+      output,
+    );
+  }
+});
+
+test("spacing does not hide an extra root or a missing coordinate column", () => {
+  for (const gap of ["", " "]) {
+    const entries = cases(
+      `===\nTree\n===\nx\n---\n(a)${gap}(b)\n===\nRow\n:cst\n===\nx\n---\n0:${gap}- 0:2 •a`,
+    );
+    assert.deepEqual(
+      entries.map((entry) =>
+        entry
+          .descendantsOfType("invalid_syntax")
+          .map((issue) => issue.firstNamedChild?.type),
+      ),
+      [["extra_expected_tree"], ["missing_position_column"]],
+    );
+  }
 });
 
 test("Unicode whitespace separates attributes, comments, and children while input and arguments keep their text", () => {
@@ -555,6 +982,11 @@ test("Unicode whitespace separates attributes, comments, and children while inpu
     );
     assert.deepEqual(active.descendantsOfType("syntax_issue"), []);
     assert.deepEqual(skipped.descendantsOfType("syntax_issue"), []);
+    assert.equal(
+      active.descendantsOfType("attribute")[0]?.text,
+      `:language(a${space}b)`,
+    );
+    assert.equal(skipped.descendantsOfType("attribute")[0]?.text, ":skip");
     assert.equal(active.childForFieldName("input")?.text, `${space}x${space}`);
     assert.equal(
       active.descendantsOfType("attribute_argument")[0]?.text,
@@ -616,6 +1048,7 @@ test("a lone CR stays inside a physical line while CRLF terminates a damaged spe
   assert.deepEqual(missing.startPosition, { row: 15, column: 12 });
   assert.equal(missing.startIndex, missing.endIndex);
   assert.equal(next.childForFieldName("node")?.text, "next");
+  assert.equal(skipped.descendantsOfType("attribute")[0]?.text, ":skip");
   assert.equal(skipped.descendantsOfType("attribute_name")[0]?.text, "skip");
   assert.deepEqual(skipped.descendantsOfType("syntax_issue"), []);
 });

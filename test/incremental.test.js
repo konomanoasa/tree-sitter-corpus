@@ -17,11 +17,14 @@ function point(source, index) {
 function snapshot(node) {
   return [
     node.type,
+    node.isNamed,
+    node.isMissing,
     node.startIndex,
     node.endIndex,
-    node.isMissing,
-    node.children.map((child, i) => [
-      node.fieldNameForChild(i),
+    node.startPosition,
+    node.endPosition,
+    node.children.map((child, index) => [
+      node.fieldNameForChild(index),
       snapshot(child),
     ]),
   ];
@@ -55,6 +58,113 @@ function checkHistory(initial, changes, verify) {
     source = next;
   }
 }
+
+test("terminating and reopening an unfinished spelling changes its outcome in place", () => {
+  const header = "===X\nT\n";
+  const output = `${header}===X\nx\n---X\n`;
+  for (const [initial, end, reason, text] of [
+    [`${output}(a b`, ")", "unexpected_child_symbol", "b"],
+    [`${header}:language(x) tail`, "\n", "unexpected_attribute_text", "tail"],
+    [`${output}-`, "\n", "unexpected_output", "-"],
+    [
+      `${header}:cst\n===X\nx\n---X\n0:0 - 0:0 MISSING: "x" tail`,
+      "\n1:0 - 1:1 word",
+      "invalid_cst_text",
+      "tail",
+    ],
+  ]) {
+    checkHistory(
+      initial,
+      [
+        [initial.length, "", end],
+        [initial.length, end, ""],
+      ],
+      (root, i) => {
+        assert.equal(root.hasError, false, initial);
+        const [problem] = root.descendantsOfType(reason);
+        assert.equal(problem?.text, text, initial);
+        assert.equal(
+          problem.parent?.type,
+          i === 0 ? "invalid_syntax" : "incomplete_syntax",
+          initial,
+        );
+      },
+    );
+  }
+});
+
+test("finishing or rejecting a header changes the status of a parenthesized title", () => {
+  const initial = "===X\nFirst\n===X\nx\n---X\n(a)\n===X\nCall (simple)";
+  const end = "\n===X\ny\n---X\n(b)";
+  const at = initial.length;
+  checkHistory(
+    initial,
+    [
+      [at, "", end],
+      [at, end, ""],
+      [at, "", "\n\n"],
+      [at, "\n\n", ""],
+    ],
+    (root, i) => {
+      assert.equal(root.hasError, false);
+      const issues = root.descendantsOfType("syntax_issue");
+      if (i === 0) {
+        assert.deepEqual(issues, []);
+        assert.deepEqual(
+          root.descendantsOfType("test_name").map((name) => name.text),
+          ["First", "Call (simple)"],
+        );
+        return;
+      }
+      const outcome = i === 2 ? "invalid_syntax" : "incomplete_syntax";
+      assert.deepEqual(
+        issues.map((issue) => [
+          issue.text,
+          issue.firstNamedChild?.type,
+          issue.firstNamedChild?.firstNamedChild?.type,
+        ]),
+        [
+          ["===X", outcome, "unexpected_output"],
+          ["Call", outcome, "unexpected_output"],
+          ["(simple)", outcome, "extra_expected_tree"],
+        ],
+      );
+      assert.equal(issues[2].descendantsOfType("node_type")[0]?.text, "simple");
+    },
+  );
+});
+
+test("completing a header replaces an output issue with a distinct attribute issue at the same byte", () => {
+  const initial = "===\nT\n===\nx\n---\n(a)\n===\n:language()b\n";
+  const end = "===\ny\n---\n(next)";
+  const at = initial.indexOf("b");
+  checkHistory(
+    initial,
+    [
+      [initial.length, "", end],
+      [initial.length, end, ""],
+    ],
+    (root, i) => {
+      assert.equal(root.hasError, false);
+      const issues = root
+        .descendantsOfType("syntax_issue")
+        .filter((issue) => issue.startIndex === at);
+      assert.equal(issues.length, 1);
+      const [issue] = issues;
+      assert.equal(issue.text, "b");
+      assert.deepEqual(
+        [
+          issue.parent?.type,
+          issue.firstNamedChild?.type,
+          issue.firstNamedChild?.firstNamedChild?.type,
+        ],
+        i === 0
+          ? ["attribute", "invalid_syntax", "unexpected_attribute_text"]
+          : ["test_case", "incomplete_syntax", "unexpected_output"],
+      );
+    },
+  );
+});
 
 test("appending and removing a trailing equals line with CR keeps the preceding case", () => {
   const source = "===\nTitle\n===\nx\n---\n(root)";
@@ -99,8 +209,8 @@ test("blanking and restoring a title line removes and restores its case before t
 });
 
 test("closing and reopening a language argument switches later name lines to header text and back", () => {
-  const initial = "===X\nA\n:language(corpus\n B  \n C \n===X\nx\n---X\n(r)";
-  const at = initial.indexOf("\n B");
+  const initial = "===X\nA\n:language(corpus \t\n B  \n C \n===X\nx\n---X\n(r)";
+  const at = initial.indexOf(" \t");
   checkHistory(
     initial,
     [
@@ -110,13 +220,22 @@ test("closing and reopening a language argument switches later name lines to hea
     (root, i) => {
       assert.equal(root.hasError, false);
       const [header] = root.descendantsOfType("header");
+      const attr = header.childForFieldName("attribute");
+      assert.equal(
+        attr?.text,
+        i === 0 ? ":language(corpus)" : ":language(corpus \t",
+      );
+      assert.equal(
+        attr.childForFieldName("argument")?.text,
+        i === 0 ? "corpus" : "corpus \t",
+      );
       assert.deepEqual(
         header.childrenForFieldName("name").map((part) => part.text),
         i === 0 ? ["A"] : ["A", "B  \n C"],
       );
       assert.deepEqual(
         header.descendantsOfType("header_text").map((part) => part.text),
-        i === 0 ? ["B  ", "C "] : [],
+        i === 0 ? ["B", "C"] : [],
       );
     },
   );
@@ -250,6 +369,128 @@ test("editing a CST row prefix changes only that row between an entry and invali
       );
     },
   );
+});
+
+test("appending a CST column changes the diagnosis but cannot supply the missing row number", () => {
+  const initial = "===\nRows\n:cst\n===\nx\n---\n0:0 - :";
+  checkHistory(
+    initial,
+    [
+      [initial.length, "", "1"],
+      [initial.length, "1", ""],
+    ],
+    (root, i) => {
+      assert.equal(root.hasError, false);
+      const missingNode = ["incomplete_syntax", "missing_cst_node"];
+      assert.deepEqual(
+        root
+          .descendantsOfType("syntax_issue")
+          .map((issue) => [
+            issue.firstNamedChild?.type,
+            issue.firstNamedChild?.firstNamedChild?.type,
+          ]),
+        i === 0
+          ? [["invalid_syntax", "missing_position_row"], missingNode]
+          : [
+              ["invalid_syntax", "missing_end_position"],
+              ["invalid_syntax", "missing_field_name"],
+              missingNode,
+            ],
+      );
+    },
+  );
+});
+
+test("deleting and restoring either CST row number preserves the entry", () => {
+  const initial = "===X\nRows\n:cst\n===X\nx\n---X\n  2:3 - 4:5 f: word";
+  for (const digit of ["2", "4"]) {
+    const at = initial.indexOf(digit);
+    checkHistory(
+      initial,
+      [
+        [at, digit, ""],
+        [at, "", digit],
+      ],
+      (root, i) => {
+        assert.equal(root.hasError, false);
+        assert.deepEqual(
+          root
+            .descendantsOfType("missing_position_row")
+            .map((node) => node.startIndex),
+          i === 0 ? [at] : [],
+        );
+        const [row] = root.descendantsOfType("cst_entry");
+        assert.equal(row.childForFieldName("field")?.text, "f");
+        assert.equal(row.childForFieldName("node")?.text, "word");
+      },
+    );
+  }
+});
+
+test("inserting and removing a coordinate splits and rejoins a multiline missing symbol", () => {
+  const initial = '===X\nRows\n:cst\n===X\nx\n---X\n0:0 - 0:0 MISSING: "x\n"y"';
+  const at = initial.indexOf('"y"');
+  const coordinate = "1:0 - 1:1 ";
+  checkHistory(
+    initial,
+    [
+      [at, "", coordinate],
+      [at, coordinate, ""],
+    ],
+    (root, i) => {
+      assert.equal(root.hasError, false);
+      assert.deepEqual(
+        root
+          .descendantsOfType("cst_entry")
+          .map((row) => row.childForFieldName("node")?.text),
+        i === 0 ? [undefined, '"y"'] : ['"x\n"y"'],
+      );
+      assert.deepEqual(
+        root
+          .descendantsOfType("unclosed_quoted_symbol")
+          .map((node) => node.text),
+        i === 0 ? ['"x'] : [],
+      );
+    },
+  );
+});
+
+test("either half of a surrogate pair is undecodable until an edit adds the other half", () => {
+  for (const { half, other, offset } of [
+    { half: "\ud800", other: "\udc00", offset: 1 },
+    { half: "\udc00", other: "\ud800", offset: 0 },
+  ]) {
+    const initial = `===X\nT\n===X\nx\n---X\n(a${half}b${half})`;
+    const at = initial.indexOf(half) + offset;
+    checkHistory(
+      initial,
+      [
+        [at, "", other],
+        [at, other, ""],
+      ],
+      (root, i) => {
+        assert.equal(root.hasError, false);
+        const parts = root.descendantsOfType([
+          "text_fragment",
+          "invalid_encoding",
+        ]);
+        assert.deepEqual(
+          parts.map((part) => [part.type, part.text]),
+          i === 0
+            ? [
+                ["text_fragment", "a\u{10000}b"],
+                ["invalid_encoding", half],
+              ]
+            : [
+                ["text_fragment", "a"],
+                ["invalid_encoding", half],
+                ["text_fragment", "b"],
+                ["invalid_encoding", half],
+              ],
+        );
+      },
+    );
+  }
 });
 
 test("deleting the last byte of a multibyte character after a token matches a fresh parse of UTF-8 input", () => {

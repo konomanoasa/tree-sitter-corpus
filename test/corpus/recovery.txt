@@ -60,6 +60,220 @@ y
       type: (node_type))))
 
 ==================|
+Missing row numbers preserve a new CST entry after an unclosed symbol
+==================|
+===
+Rows
+:cst
+===
+x
+---
+0:0 - 0:0 MISSING: "x
+  :2 - :3 f: "y"
+4:0 - next
+
+---|
+
+(corpus
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      attribute: (attribute
+        name: (attribute_name))
+      (header_delimiter))
+    input: (input)
+    divider: (divider)
+    expected: (cst_output
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        missing: (missing_marker)
+        issue: (syntax_issue
+          (invalid_syntax
+            (unclosed_quoted_symbol))))
+      (cst_entry
+        start: (position
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_position_row)))
+          column: (integer))
+        end: (position
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_position_row)))
+          column: (integer))
+        field: (field_name)
+        node: (quoted_symbol))
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        issue: (syntax_issue
+          (invalid_syntax
+            (missing_end_position)))
+        node: (node_type)))))
+
+==================|
+Misplaced quoted symbols stay inside issues without absorbing later children or rows
+==================|
+===
+Children
+===
+x
+---
+(a "b" 'c' (MISSING "+") (UNEXPECTED '-'))
+===
+Rows
+:cst
+===
+y
+---
+0:0 - 0:1 op: '+' `+`
+0:1 - 0:1 MISSING: ')'
+0:1 - 0:2 "-"
+
+---|
+
+(corpus
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      (header_delimiter))
+    input: (input)
+    divider: (divider)
+    expected: (s_expression
+      type: (node_type)
+      issue: (syntax_issue
+        (invalid_syntax
+          (unexpected_child_symbol
+            (quoted_symbol))))
+      issue: (syntax_issue
+        (invalid_syntax
+          (unexpected_child_symbol
+            (quoted_symbol))))
+      (s_expression
+        type: (node_type)
+        symbol: (quoted_symbol))
+      (s_expression
+        type: (node_type)
+        symbol: (quoted_symbol))))
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      attribute: (attribute
+        name: (attribute_name))
+      (header_delimiter))
+    input: (input)
+    divider: (divider)
+    expected: (cst_output
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        field: (field_name)
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_cst_text
+              (quoted_symbol))))
+        text: (source_text))
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        missing: (missing_marker)
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_cst_text
+              (quoted_symbol)))))
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        node: (quoted_symbol)))))
+
+==================|
+Only a double-quoted missing symbol can span CST lines
+==================|
+===
+Line breaks
+:cst
+===
+x
+---
+0:0 - 0:0 MISSING: "
+"
+0:0 - 0:0 MISSING: '
+'
+0:0 - 0:1 "
+"
+
+---|
+
+(corpus
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      attribute: (attribute
+        name: (attribute_name))
+      (header_delimiter))
+    input: (input)
+    divider: (divider)
+    expected: (cst_output
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        missing: (missing_marker)
+        node: (quoted_symbol))
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        missing: (missing_marker)
+        issue: (syntax_issue
+          (invalid_syntax
+            (unclosed_quoted_symbol))))
+      issue: (syntax_issue
+        (invalid_syntax
+          (invalid_cst_text)))
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        issue: (syntax_issue
+          (invalid_syntax
+            (unclosed_quoted_symbol))))
+      issue: (syntax_issue
+        (invalid_syntax
+          (invalid_cst_text))))))
+
+==================|
 Text after a platform argument keeps the name open until a flag ends it
 ==================|
 ===

@@ -110,7 +110,7 @@ test("each decoding failure has one issue at its original byte range throughout 
         "x!!y",
         "---!",
         "; c!t",
-        '(n!m "x!x" !k!y: (child) !)',
+        '(n!m (MISSING "x!x") !k!y: (child) !)',
         "===!",
         "Second",
         ":cst",
@@ -144,10 +144,10 @@ test("each decoding failure has one issue at its original byte range throughout 
       "[7, 3] - [7, 4]",
       "[8, 3] - [8, 4]",
       "[9, 2] - [9, 3]",
-      "[9, 7] - [9, 8]",
-      "[9, 11] - [9, 12]",
-      "[9, 13] - [9, 14]",
-      "[9, 25] - [9, 26]",
+      "[9, 16] - [9, 17]",
+      "[9, 21] - [9, 22]",
+      "[9, 23] - [9, 24]",
+      "[9, 35] - [9, 36]",
       "[10, 3] - [10, 4]",
       "[13, 3] - [13, 4]",
       "[15, 3] - [15, 4]",
@@ -169,7 +169,7 @@ test("each decoding failure has one issue at its original byte range throughout 
         "column: (integer [17, 14] - [17, 17]",
       ],
     );
-    assert.ok(lines.includes("name: (field_name [9, 11] - [9, 15]"));
+    assert.ok(lines.includes("name: (field_name [9, 21] - [9, 25]"));
     assert.ok(lines.includes("field: (field_name [17, 20] - [17, 24])"));
     assert.ok(
       lines.some((line) =>
@@ -193,12 +193,19 @@ test("a decoding failure joins the name it touches and otherwise keeps the later
   const runner = createTreeSitter();
   try {
     const path = join(runner.directory, "encoding.txt");
-    // `!` is an undecodable byte in an output and its issue in a tree.
     for (const [attribute, type, outputs] of [
       [
         ":cst\n",
         "cst_output",
         [
+          [
+            "===\n0:0 - 0:1 a!b",
+            "issue: (syntax_issue (incomplete_syntax (invalid_cst_text))) (cst_entry start: (position) end: (position) node: (node_type (text_fragment) ! (text_fragment)))",
+          ],
+          [
+            "!: - :!1 a",
+            "(cst_entry start: (position row: (integer !) issue: (syntax_issue (invalid_syntax (missing_position_column)))) end: (position issue: (syntax_issue (invalid_syntax (missing_position_row))) column: (integer ! (text_fragment))) node: (node_type))",
+          ],
           [
             "0:0 ! 0:1 a",
             "(cst_entry start: (position) ! end: (position) node: (node_type))",
@@ -208,6 +215,10 @@ test("a decoding failure joins the name it touches and otherwise keeps the later
             "(cst_entry start: (position) ! end: (position) node: (node_type))",
           ],
           ["0:0 - ! a", "(cst_entry start: (position) ! node: (node_type))"],
+          [
+            "0:0 ! ! - ! ! :1 a",
+            "(cst_entry start: (position) ! ! ! ! end: (position issue: (syntax_issue (invalid_syntax (missing_position_row))) column: (integer)) node: (node_type))",
+          ],
           [
             "0:0 - !a",
             "(cst_entry start: (position) issue: (syntax_issue (invalid_syntax (missing_end_position))) node: (node_type ! (text_fragment)))",
@@ -221,12 +232,40 @@ test("a decoding failure joins the name it touches and otherwise keeps the later
             "(cst_entry start: (position) end: (position) field: (field_name !) ! node: (node_type !))",
           ],
           [
-            "0:0 - 0:1 MISSING: ! ')'",
+            '0:0 - 0:1 MISSING: ! ")"',
             "(cst_entry start: (position) end: (position) missing: (missing_marker) ! node: (quoted_symbol))",
+          ],
+          [
+            "0:0 - 0:1 f: MISSING: !\n0:0 - 0:1 f: MISSING : !",
+            "(cst_entry start: (position) end: (position) field: (field_name) node: (node_type) issue: (syntax_issue (invalid_syntax (invalid_cst_text))) !) (cst_entry start: (position) end: (position) field: (field_name) node: (node_type) issue: (syntax_issue (incomplete_syntax (invalid_cst_text))) !)",
+          ],
+          [
+            '0:0 - 0:0 MISSING: "x\n!y"\n1:0 - 1:1 next',
+            "(cst_entry start: (position) end: (position) missing: (missing_marker) node: (quoted_symbol (text_fragment) ! (text_fragment))) (cst_entry start: (position) end: (position) node: (node_type))",
+          ],
+          [
+            "0:0 - 0:1 'a!b' `x`",
+            "(cst_entry start: (position) end: (position) issue: (syntax_issue (invalid_syntax (invalid_cst_text (quoted_symbol (text_fragment) ! (text_fragment))))) text: (source_text))",
           ],
           [
             "! 0:0 - 0:1 a",
             "! (cst_entry start: (position) end: (position) node: (node_type))",
+          ],
+          [
+            "0 ! : ! 1 - 2 !:! ! 3 f ! !: a",
+            "(cst_entry start: (position row: (integer) ! ! column: (integer)) end: (position row: (integer) ! ! ! column: (integer)) field: (field_name) ! ! node: (node_type))",
+          ],
+          [
+            '0: ! - :!0 MISSING ! : ")"',
+            "(cst_entry start: (position row: (integer) column: (integer !)) end: (position issue: (syntax_issue (invalid_syntax (missing_position_row))) column: (integer ! (text_fragment))) missing: (missing_marker) ! node: (quoted_symbol))",
+          ],
+          [
+            '0:0 - 0:0 MISSING: "x\n1 ! : ! 2 - :!a',
+            "(cst_entry start: (position) end: (position) missing: (missing_marker) issue: (syntax_issue (invalid_syntax (unclosed_quoted_symbol)))) (cst_entry start: (position row: (integer) ! ! column: (integer)) issue: (syntax_issue (invalid_syntax (missing_end_position))) issue: (syntax_issue (invalid_syntax (missing_field_name))) node: (node_type ! (text_fragment)))",
+          ],
+          [
+            ":!a\n0:!a\n0 !",
+            "issue: (syntax_issue (invalid_syntax (invalid_cst_text))) ! issue: (syntax_issue (invalid_syntax (invalid_cst_text))) (cst_entry start: (position row: (integer) issue: (syntax_issue (invalid_syntax (missing_position_column)))) issue: (syntax_issue (invalid_syntax (missing_range_separator))) issue: (syntax_issue (invalid_syntax (missing_end_position))) node: (node_type ! (text_fragment))) (cst_entry start: (position row: (integer) issue: (syntax_issue (incomplete_syntax (missing_position_separator)))) ! issue: (syntax_issue (incomplete_syntax (missing_cst_node))))",
           ],
         ],
       ],
@@ -244,6 +283,14 @@ test("a decoding failure joins the name it touches and otherwise keeps the later
           ],
           ["(! (a))", "type: (node_type !) (s_expression type: (node_type))"],
           ["(MISSING ! ')')", "type: (node_type) ! symbol: (quoted_symbol)"],
+          [
+            '(a "b!c" (d))',
+            "type: (node_type) issue: (syntax_issue (invalid_syntax (unexpected_child_symbol (quoted_symbol (text_fragment) ! (text_fragment))))) (s_expression type: (node_type))",
+          ],
+          [
+            "(a b!c",
+            "type: (node_type) issue: (syntax_issue (incomplete_syntax (unexpected_child_symbol (node_type (text_fragment) ! (text_fragment))))) issue: (syntax_issue (incomplete_syntax (missing_node_close)))",
+          ],
           [
             "(a\n ! ; b )\n (c))",
             "type: (node_type) ! (comment) (s_expression type: (node_type))",
