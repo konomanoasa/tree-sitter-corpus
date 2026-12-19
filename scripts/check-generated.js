@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { generateParser, root } from "./tree-sitter.js";
+import { generateParser, grammars, packageName, root } from "./tree-sitter.js";
 
 const generatedPaths = [
   "grammar.json",
@@ -130,16 +130,11 @@ function reportParserMetrics(generatedRoot) {
     displayPath,
   );
 
-  console.log("corpus:");
+  console.log(`${grammars[0].name}:`);
   console.log("Metric                           Actual");
   for (const [name, value] of Object.entries(metrics)) {
     console.log(`${name.padEnd(28)} ${String(value).padStart(12)}`);
   }
-}
-
-if (process.argv.length > 2) {
-  console.error("Usage: node scripts/check-generated.js");
-  process.exit(1);
 }
 
 function main(args) {
@@ -147,16 +142,20 @@ function main(args) {
     throw new Error("Usage: node scripts/check-generated.js");
   }
 
-  const generatedRoot = mkdtempSync(join(tmpdir(), "corpus-generated-"));
+  const generatedRoot = mkdtempSync(
+    join(tmpdir(), `${packageName}-generated-`),
+  );
   try {
-    if (generateParser(generatedRoot) !== 0) return 1;
+    generateParser(generatedRoot);
 
     let failed = false;
     const stale = [];
     const generatedDirectory = join(generatedRoot, "src");
     const actualPaths = listFiles(generatedDirectory);
     if (JSON.stringify(actualPaths) !== JSON.stringify(generatedPaths)) {
-      console.error("Generated file manifest differs.");
+      console.error(`${grammars[0].name}: generated file manifest differs.`);
+      console.error(`Expected:\n${generatedPaths.join("\n")}`);
+      console.error(`Actual:\n${actualPaths.join("\n")}`);
       failed = true;
     }
     for (const path of generatedPaths) {

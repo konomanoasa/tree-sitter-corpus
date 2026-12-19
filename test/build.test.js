@@ -44,12 +44,19 @@ test("npm metadata matches the grammar and license", {
       `${pkg.license} License`,
     ),
   );
+});
+
+test("Grammar names, scopes, paths and file types match the supported languages", () => {
   assert.deepEqual(
-    configuration.grammars.map((grammar) => [
-      grammar.name,
-      grammar["file-types"],
-    ]),
-    [["corpus", ["txt"]]],
+    configuration.grammars.map(
+      ({ name, scope, path, "file-types": fileTypes }) => [
+        name,
+        scope,
+        path,
+        fileTypes,
+      ],
+    ),
+    [["corpus", "source.corpus", ".", undefined]],
   );
 });
 

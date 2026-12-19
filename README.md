@@ -6,7 +6,7 @@
 [![PyPI](https://img.shields.io/pypi/v/konomanoasa-tree-sitter-corpus)](https://pypi.org/project/konomanoasa-tree-sitter-corpus/)
 
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
-Tree-sitter test corpus files.
+Tree-sitter 0.27.3 test corpus files.
 
 ## Installation
 
@@ -23,7 +23,7 @@ npm test
 
 ## Specification
 
-[Writing Tests](https://tree-sitter.github.io/tree-sitter/creating-parsers/5-writing-tests.html)
+[Tree-sitter corpus tests](https://tree-sitter.github.io/tree-sitter/creating-parsers/5-writing-tests.html)
 
 ## License
 

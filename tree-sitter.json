@@ -6,7 +6,6 @@
       "title": "Tree-sitter Corpus",
       "scope": "source.corpus",
       "path": ".",
-      "file-types": ["txt"],
       "highlights": "queries/highlights.scm",
       "external-files": [
         "src/tokens.h"
