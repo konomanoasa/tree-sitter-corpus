@@ -1,7 +1,7 @@
 [package]
 name = "konomanoasa-tree-sitter-corpus"
 version = "0.3.0"
-description = "Tree-sitter grammar for Tree-sitter test corpus files."
+description = "Tree-sitter grammar for Tree-sitter Corpus."
 readme = "README.md"
 license = "MIT"
 repository = "https://github.com/konomanoasa/tree-sitter-corpus"

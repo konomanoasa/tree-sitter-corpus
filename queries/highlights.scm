@@ -9,6 +9,7 @@
     !issue)
   (divider
     !issue)
+  (quote)
   ":"
   "-"
 ] @punctuation.delimiter
@@ -22,14 +23,10 @@
 
 (attribute_name) @attribute
 
-[
-  (attribute_argument
-    !issue)
-  (quoted_symbol
-    !issue)
-  (source_text
-    !issue)
-] @string
+(attribute_argument
+  !issue) @string
+
+(escape) @string.escape
 
 [
   (attribute_argument
@@ -64,10 +61,11 @@
 ] @punctuation.bracket
 
 (comment
-  !issue) @comment
-
-(comment
-  (text_fragment) @comment)
+  [
+    ";"
+    (comment_text)
+    (text_fragment)
+  ] @comment)
 
 [
   (error_marker)

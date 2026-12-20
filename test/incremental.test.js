@@ -7,11 +7,8 @@ import Parser from "tree-sitter";
 import { createTreeSitter } from "../scripts/tree-sitter.js";
 
 function point(source, index) {
-  const prefix = source.slice(0, index);
-  return {
-    row: prefix.split("\n").length - 1,
-    column: index - prefix.lastIndexOf("\n") - 1,
-  };
+  const lines = source.slice(0, index).split("\n");
+  return { row: lines.length - 1, column: lines.at(-1).length };
 }
 
 function snapshot(node) {
@@ -35,26 +32,29 @@ function checkHistory(initial, changes, verify) {
   parser.setLanguage(Corpus);
   let source = initial;
   let tree = parser.parse(source);
-  for (const [i, [at, removed, inserted]] of changes.entries()) {
-    assert.equal(source.slice(at, at + removed.length), removed);
+  for (const [i, [startIndex, remove, insert]] of changes.entries()) {
+    const oldEndIndex = startIndex + remove.length;
+    const newEndIndex = startIndex + insert.length;
+    assert.equal(source.slice(startIndex, oldEndIndex), remove);
     const next =
-      source.slice(0, at) + inserted + source.slice(at + removed.length);
+      source.slice(0, startIndex) + insert + source.slice(oldEndIndex);
     tree.edit({
-      startIndex: at,
-      oldEndIndex: at + removed.length,
-      newEndIndex: at + inserted.length,
-      startPosition: point(source, at),
-      oldEndPosition: point(source, at + removed.length),
-      newEndPosition: point(next, at + inserted.length),
+      startIndex,
+      oldEndIndex,
+      newEndIndex,
+      startPosition: point(source, startIndex),
+      oldEndPosition: point(source, oldEndIndex),
+      newEndPosition: point(next, newEndIndex),
     });
-    tree = parser.parse(next, tree);
+    const previous = tree;
+    tree = parser.parse(next, previous);
     const fresh = parser.parse(next);
     assert.deepEqual(
       snapshot(tree.rootNode),
       snapshot(fresh.rootNode),
       `edit ${i + 1}: ${JSON.stringify(next)}`,
     );
-    verify(tree.rootNode, i);
+    verify(tree.rootNode, i, previous);
     source = next;
   }
 }
@@ -319,6 +319,24 @@ test("removing an expected tree before a semicolon makes the rest of the line a 
   );
 });
 
+test("a comment keeps its marker when its entire body is removed and restored", () => {
+  const initial = "===\nT\n===\nx\n---\n; ; note\r\n(r)";
+  const at = initial.indexOf(";") + 1;
+  checkHistory(
+    initial,
+    [
+      [at, " ; note", ""],
+      [at, "", " ; note"],
+    ],
+    (root, i) => {
+      assert.deepEqual(
+        root.descendantsOfType("comment")[0].children.map((node) => node.text),
+        i === 0 ? [";"] : [";", " ; note"],
+      );
+    },
+  );
+});
+
 test("changing a suffix makes the formerly matching divider part of the input", () => {
   const initial = "===X\nOne\n===X\nx\n---X\n(root)";
   const at = initial.lastIndexOf("X");
@@ -427,6 +445,56 @@ test("deleting and restoring either CST row number preserves the entry", () => {
   }
 });
 
+test("editing the recovery name or character reclassifies the quoted symbol across a comment", () => {
+  const initial = "===X\nT\n===X\nx\n---X\n(UNEXPECTED\n; note\n'\\n')";
+  const name = initial.indexOf("UNEXPECTED");
+  const character = initial.indexOf("\\n") + 1;
+  const expected = ["text_fragment", "escape", "text_fragment", "escape"];
+  checkHistory(
+    initial,
+    [
+      [name, "UNEXPECTED", "MISSING"],
+      [name, "MISSING", "UNEXPECTED"],
+      [character, "n", "b"],
+      [character, "b", "t"],
+    ],
+    (root, i) => {
+      assert.equal(root.hasError, false);
+      const [symbol] = root.descendantsOfType("quoted_symbol");
+      assert.equal(symbol.child(1)?.type, expected[i]);
+    },
+  );
+});
+
+test("switching MISSING and a CST field reports the changed leaf inside a single-quote issue", () => {
+  const initial = "===X\nT\n:cst\n===X\nx\n---X\n0:0 - 0:0 MISSING: '\\n'";
+  const at = initial.indexOf("MISSING");
+  checkHistory(
+    initial,
+    [
+      [at, "MISSING", "field"],
+      [at, "field", "MISSING"],
+    ],
+    (root, i, previous) => {
+      assert.equal(root.hasError, false);
+      const [issue] = root.descendantsOfType("invalid_cst_text");
+      const [symbol] = issue.descendantsOfType("quoted_symbol");
+      const leaf = symbol.child(1);
+      assert.equal(leaf?.type, i === 0 ? "escape" : "text_fragment");
+      assert.equal(leaf.text, "\\n");
+      assert.ok(
+        previous
+          .getChangedRanges(root.tree)
+          .some(
+            (range) =>
+              range.startIndex <= leaf.startIndex &&
+              range.endIndex >= leaf.endIndex,
+          ),
+      );
+    },
+  );
+});
+
 test("inserting and removing a coordinate splits and rejoins a multiline missing symbol", () => {
   const initial = '===X\nRows\n:cst\n===X\nx\n---X\n0:0 - 0:0 MISSING: "x\n"y"';
   const at = initial.indexOf('"y"');
@@ -453,6 +521,40 @@ test("inserting and removing a coordinate splits and rejoins a multiline missing
       );
     },
   );
+});
+
+test("adding a line to the header or input of a later case reuses the rows of its expected output", () => {
+  const source =
+    "===X\nOne\n===X\nx\n---X\n(root)\n===X\nRows\n:cst\n===X\nab\n---X\n0:0 - 0:1 a\n0:1 - 0:2 b\n";
+  const parser = new Parser();
+  parser.setLanguage(Corpus);
+  const rows = (root) =>
+    root.descendantsOfType("cst_entry").map((row) => row.id);
+  for (const { startIndex, insert } of [
+    { startIndex: source.indexOf("Rows") + 4, insert: "\nmore" },
+    { startIndex: source.indexOf("ab") + 1, insert: "\n" },
+  ]) {
+    const newEndIndex = startIndex + insert.length;
+    const next =
+      source.slice(0, startIndex) + insert + source.slice(startIndex);
+    const tree = parser.parse(source);
+    const parsed = rows(tree.rootNode);
+    assert.equal(parsed.length, 2);
+    tree.edit({
+      startIndex,
+      oldEndIndex: startIndex,
+      newEndIndex,
+      startPosition: point(source, startIndex),
+      oldEndPosition: point(source, startIndex),
+      newEndPosition: point(next, newEndIndex),
+    });
+    const edited = parser.parse(next, tree);
+    assert.deepEqual(
+      snapshot(edited.rootNode),
+      snapshot(parser.parse(next).rootNode),
+    );
+    assert.deepEqual(rows(edited.rootNode), parsed);
+  }
 });
 
 test("either half of a surrogate pair is undecodable until an edit adds the other half", () => {

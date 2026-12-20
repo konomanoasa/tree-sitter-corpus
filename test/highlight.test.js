@@ -8,7 +8,7 @@ import { createTreeSitter, root } from "../scripts/tree-sitter.js";
 
 test("the query captures the selected divider and leaves the three input lines uncolored", () => {
   const source =
-    "===\nWords\n:language(probe)\n===\na\n---\nb\n------\n(root name: (word))";
+    "===\nWords\n:language(probe)\n===\na\n---\n; input\n------\n;\n; note\n(root name: (word))";
   const parser = new Parser();
   parser.setLanguage(Corpus);
   const node = parser.parse(source).rootNode;
@@ -16,7 +16,13 @@ test("the query captures the selected divider and leaves the three input lines u
   const captures = query.captures(node);
   const body = node.firstNamedChild?.childForFieldName("input");
   assert.ok(body);
-  assert.equal(body.text, "a\n---\nb");
+  assert.equal(body.text, "a\n---\n; input");
+  assert.deepEqual(
+    captures
+      .filter(({ name }) => name === "comment")
+      .map(({ node }) => node.text),
+    [";", ";", " note"],
+  );
   assert.deepEqual(
     captures.filter(
       ({ node }) =>
@@ -61,6 +67,46 @@ test("the query captures the selected divider and leaves the three input lines u
   } finally {
     runner.close();
   }
+});
+
+test("quoted text highlights escapes according to the output format and recovery marker", () => {
+  const parser = new Parser();
+  parser.setLanguage(Corpus);
+  const source =
+    '===\nT\n:cst\n===\nabc\n---\n0:0 - 0:3 "a\\nb"\n0:0 - 0:3 word `a\\`b`\n0:3 - 0:3 MISSING: "\\n"\n' +
+    "===\nS\n===\nx\n---\n(r (MISSING \"\\n\") (UNEXPECTED '\\n'))";
+  const query = new Parser.Query(Corpus, Corpus.HIGHLIGHTS_QUERY);
+  const captures = query.captures(parser.parse(source).rootNode);
+  assert.deepEqual(
+    captures
+      .filter(
+        ({ node }) =>
+          node.parent?.type === "quoted_symbol" ||
+          node.parent?.type === "source_text",
+      )
+      .map(({ name, node }) => [node.text, name]),
+    [
+      ['"', "punctuation.delimiter"],
+      ["a", "string"],
+      ["\\n", "string.escape"],
+      ["b", "string"],
+      ['"', "punctuation.delimiter"],
+      ["`", "punctuation.delimiter"],
+      ["a", "string"],
+      ["\\`", "string.escape"],
+      ["b", "string"],
+      ["`", "punctuation.delimiter"],
+      ['"', "punctuation.delimiter"],
+      ["\\n", "string"],
+      ['"', "punctuation.delimiter"],
+      ['"', "punctuation.delimiter"],
+      ["\\n", "string"],
+      ['"', "punctuation.delimiter"],
+      ["'", "punctuation.delimiter"],
+      ["\\n", "string.escape"],
+      ["'", "punctuation.delimiter"],
+    ],
+  );
 });
 
 test("a damaged test name, node type, and coordinate highlight only their decodable fragments", () => {

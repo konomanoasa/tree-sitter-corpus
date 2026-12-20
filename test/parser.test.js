@@ -630,6 +630,22 @@ test("flag attributes retain their effect and attached text without an argument 
   }
 });
 
+test("escaped quotes in unexpected S-expression children leave the next child intact", () => {
+  const output = String.raw`(r "a\\\"b" 'c\\' (next))`;
+  const [entry] = cases(`===\nChildren\n===\nx\n---\n${output}`);
+  assert.deepEqual(
+    entry.descendantsOfType("syntax_issue").map((issue) => {
+      const reason = issue.firstNamedChild?.firstNamedChild;
+      return [reason?.type, reason?.firstNamedChild?.text];
+    }),
+    [
+      ["unexpected_child_symbol", String.raw`"a\\\"b"`],
+      ["unexpected_child_symbol", String.raw`'c\\'`],
+    ],
+  );
+  assert.equal(entry.descendantsOfType("s_expression")[1]?.text, "(next)");
+});
+
 test("ordinary node names and printed recovery symbols keep their spelling and fields", () => {
   for (const { output, symbol, fields } of [
     { output: "(UNEXPECTED)" },
@@ -672,6 +688,44 @@ test("a missing field value leaves the next field and the following case intact"
   assert.equal(fields[1].childForFieldName("name")?.text, "second");
   assert.equal(fields[1].childForFieldName("child")?.text, "(ok)");
   assert.equal(next.childForFieldName("expected")?.text, "(b)");
+});
+
+test("ordinary and missing CST symbols use distinct closing quote rules after backslashes", () => {
+  const rows = [
+    '0:0 - 0:1   "\\"" `x`',
+    '0:1 - 0:2   "\\\\" `y`',
+    "0:2 - 0:3   'a\\'b' `z`",
+    String.raw`0:3 - 0:4   "\"`,
+    String.raw`0:4 - 0:4   MISSING: "\"`,
+  ];
+  const [entry] = cases(`===\nQuotes\n:cst\n===\nx\n---\n${rows.join("\n")}`);
+  assert.deepEqual(
+    entry
+      .descendantsOfType("cst_entry")
+      .map((row) => [
+        row.childForFieldName("node")?.text,
+        row.childForFieldName("text")?.text,
+      ]),
+    [
+      [String.raw`"\""`, "`x`"],
+      [String.raw`"\\"`, "`y`"],
+      [undefined, "`z`"],
+      [undefined, undefined],
+      [String.raw`"\"`, undefined],
+    ],
+  );
+  assert.deepEqual(
+    entry
+      .descendantsOfType("syntax_issue")
+      .map((issue) => [
+        issue.firstNamedChild?.firstNamedChild?.type,
+        issue.text,
+      ]),
+    [
+      ["invalid_cst_text", String.raw`'a\'b'`],
+      ["unclosed_quoted_symbol", String.raw`"\"`],
+    ],
+  );
 });
 
 test("CST distinguishes a node or field named MISSING from a printed missing marker", () => {

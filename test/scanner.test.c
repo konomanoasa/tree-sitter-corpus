@@ -28,8 +28,8 @@ static void mock_mark_end(TSLexer *lexer) {
 
 #include "../src/scanner.c"
 
-static void expect(void *scanner, Input *input, enum TokenType token) {
-  bool valid[ERROR_SENTINEL + 1] = {false};
+static void expect(void *scanner, Input *input, enum Token token) {
+  bool valid[TOKEN_COUNT] = {false};
   valid[token] = true;
   input->marked = SIZE_MAX;
   assert(
@@ -96,7 +96,29 @@ static void restored_state_selects_the_same_divider_with_a_long_suffix(void) {
   tree_sitter_corpus_external_scanner_destroy(restored);
 }
 
+static void restored_comment_preserves_text_after_the_marker(void) {
+  Input input = {
+    .lexer =
+      {.advance = mock_advance,
+        .mark_end = mock_mark_end,
+        .eof = mock_eof,
+        .lookahead = ';'},
+    .text = "; ; text\r\n(n)"
+  };
+  State state =
+    {.flags = LINE_HEAD, .row = 1, .next_row = NONE, .first_pending_row = NONE};
+  expect(&state, &input, COMMENT);
+  assert(input.pos == 1);
+  char saved[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  unsigned bytes = tree_sitter_corpus_external_scanner_serialize(&state, saved);
+  State restored;
+  tree_sitter_corpus_external_scanner_deserialize(&restored, saved, bytes);
+  expect(&restored, &input, SPELLING);
+  assert(strcmp(input.text + input.pos, "\r\n(n)") == 0);
+}
+
 int main(void) {
   restored_state_selects_the_same_divider_with_a_long_suffix();
+  restored_comment_preserves_text_after_the_marker();
   return 0;
 }

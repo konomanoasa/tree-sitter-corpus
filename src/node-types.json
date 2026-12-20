@@ -92,6 +92,10 @@
       "required": false,
       "types": [
         {
+          "type": "comment_text",
+          "named": true
+        },
+        {
           "type": "text_fragment",
           "named": true
         }
@@ -793,8 +797,16 @@
     },
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
+        {
+          "type": "escape",
+          "named": true
+        },
+        {
+          "type": "quote",
+          "named": true
+        },
         {
           "type": "text_fragment",
           "named": true
@@ -873,8 +885,16 @@
     },
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
+        {
+          "type": "escape",
+          "named": true
+        },
+        {
+          "type": "quote",
+          "named": true
+        },
         {
           "type": "text_fragment",
           "named": true
@@ -1109,7 +1129,15 @@
     "named": true
   },
   {
+    "type": "comment_text",
+    "named": true
+  },
+  {
     "type": "error_marker",
+    "named": true
+  },
+  {
+    "type": "escape",
     "named": true
   },
   {
@@ -1170,6 +1198,10 @@
   },
   {
     "type": "missing_range_separator",
+    "named": true
+  },
+  {
+    "type": "quote",
     "named": true
   },
   {
