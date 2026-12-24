@@ -189,6 +189,38 @@ test("each decoding failure has one issue at its original byte range throughout 
   }
 });
 
+test("a decoding failure inside a child is not the issue of its owner", () => {
+  const parser = new Parser();
+  parser.setLanguage(Corpus);
+  const bad = "\ud800";
+  const marked = `===${bad}\nT\n===${bad}\nx\n---${bad}\n`;
+  const tree = "===\nT\n===\nx\n---\n";
+  const row = "===\nT\n:cst\n===\nx\n---\n0:0 - 0:1 ";
+  for (const [source, owner, expected] of [
+    [`${bad}\n${tree}(a)`, "corpus"],
+    [`${marked}(a)`, "header"],
+    [`===${bad}\nT`, "header", ""],
+    [`${marked}(a)`, "test_case"],
+    [`${marked}(a) b`, "test_case", "b"],
+    [`===\nT\n===\n${bad}\n---\n(a) b`, "test_case", "b"],
+    [`${tree}(MISSING "${bad}")`, "s_expression"],
+    [`${tree}(MISSING "${bad}" b)`, "s_expression", "b"],
+    [`${tree}(a '${bad}')`, "unexpected_child_symbol"],
+    [`${tree}(a "${bad}`, "incomplete_syntax"],
+    [`${tree}(a "${bad}\n)`, "invalid_syntax"],
+    [`${row}MISSING: "${bad}"`, "cst_entry"],
+    [`${row}'${bad}'`, "invalid_cst_text"],
+    [`${row}a \`${bad}`, "incomplete_syntax"],
+    [`${row}a \`${bad}\n`, "invalid_syntax"],
+    [`===\nT\n:language(a) b${bad}`, "incomplete_syntax"],
+    [`===\nT\n:language(a) b${bad}\n`, "invalid_syntax"],
+  ]) {
+    const root = parser.parse(source).rootNode;
+    const [node] = root.type === owner ? [root] : root.descendantsOfType(owner);
+    assert.equal(node.childForFieldName("issue")?.text, expected, source);
+  }
+});
+
 test("delimiter suffixes compare UTF-8 decoding failures by position and count", () => {
   const runner = createTreeSitter();
   try {

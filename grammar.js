@@ -48,12 +48,12 @@ defineIssue("child_symbol", "unexpected_child_symbol", {
   incomplete_syntax: "_incomplete_child_symbol",
 });
 defineIssue("unclosed_quote", "unclosed_quoted_symbol", {
-  invalid_syntax: "_invalid_quoted_symbol",
-  incomplete_syntax: "_incomplete_quoted_symbol",
+  invalid_syntax: "invalid_quoted_symbol",
+  incomplete_syntax: "incomplete_quoted_symbol",
 });
 defineIssue("unclosed_source_text", "unclosed_source_text", {
-  invalid_syntax: "_invalid_source_text",
-  incomplete_syntax: "_incomplete_source_text",
+  invalid_syntax: "invalid_source_text",
+  incomplete_syntax: "incomplete_source_text",
 });
 defineIssue("cst_text", "invalid_cst_text", {
   invalid_syntax: "_cst_text",
@@ -69,8 +69,8 @@ defineIssue("missing_cst_quote", "invalid_cst_text", {
 });
 defineIssue("decode", "invalid_encoding", { invalid_syntax: "_decode" });
 defineIssue("attribute_text", "unexpected_attribute_text", {
-  invalid_syntax: "_attribute_text",
-  incomplete_syntax: "_incomplete_attribute_text",
+  invalid_syntax: "attribute_text",
+  incomplete_syntax: "incomplete_attribute_text",
 });
 
 function issue($, name) {
@@ -99,12 +99,12 @@ function printedType($, name) {
   );
 }
 
-function spelling($, start) {
-  return seq(start, choice($._spelling, $._damaged_span));
+function spelling($, start, text = $._spelling) {
+  return seq(start, choice(text, $._damaged_span));
 }
 
 function raw($, name) {
-  return choice($[name], alias($._damaged_span, $[name]));
+  return choice($[name], alias($.damaged_text, $[name]));
 }
 
 function attributeName($, ...names) {
@@ -172,7 +172,8 @@ export default grammar({
     $._printed_quote_start,
     $._control_quote_start,
     $._missing_marker,
-    $._integer_start,
+    $._integer,
+    $._damaged_integer,
     $._error_marker,
     $._error_sentinel,
   ],
@@ -185,6 +186,7 @@ export default grammar({
         repeat1(choice($.text_fragment, issue($, "decode"))),
         $._damaged_end,
       ),
+    damaged_text: ($) => $._damaged_span,
     test_case: ($) => {
       const stray = choice(issue($, "output_fragment"), $._stray_bytes);
       return seq(
@@ -193,7 +195,7 @@ export default grammar({
         optional(
           choice(
             seq(
-              field("divider", alias($._divider_line, $.divider)),
+              field("divider", alias($.divider_line, $.divider)),
               choice(
                 seq(
                   repeat(stray),
@@ -208,7 +210,7 @@ export default grammar({
               ),
             ),
             seq(
-              field("divider", alias($._cst_divider_line, $.divider)),
+              field("divider", alias($.cst_divider_line, $.divider)),
               optional(
                 choice(
                   field("expected", $.cst_output),
@@ -222,10 +224,10 @@ export default grammar({
         $._case_end,
       );
     },
-    _open_line: ($) => spelling($, $._open),
-    _close_line: ($) => spelling($, $._close),
-    _divider_line: ($) => spelling($, $._divider),
-    _cst_divider_line: ($) => spelling($, $._cst_divider),
+    open_line: ($) => spelling($, $._open),
+    close_line: ($) => spelling($, $._close),
+    divider_line: ($) => spelling($, $._divider),
+    cst_divider_line: ($) => spelling($, $._cst_divider),
     test_name: ($) => spelling($, $._test_name_start),
     header_text: ($) => spelling($, $._header_text_start),
     comment: ($) =>
@@ -238,29 +240,28 @@ export default grammar({
         ),
       ),
     source_text: ($) => quoted($, $._source_text_start, $.escape),
-    _invalid_source_text: ($) => spelling($, $._invalid_source),
-    _incomplete_source_text: ($) => spelling($, $._incomplete_source),
+    invalid_source_text: ($) => spelling($, $._invalid_source),
+    incomplete_source_text: ($) => spelling($, $._incomplete_source),
     attribute_argument: ($) => spelling($, $._attribute_argument_start),
-    _attribute_text: ($) => spelling($, $._attribute_tail),
-    _incomplete_attribute_text: ($) =>
-      spelling($, $._incomplete_attribute_tail),
+    attribute_text: ($) => spelling($, $._attribute_tail),
+    incomplete_attribute_text: ($) => spelling($, $._incomplete_attribute_tail),
     quoted_symbol: ($) => quoted($, $._double_quote_start, $.escape),
-    _single_quoted_symbol: ($) => quoted($, $._single_quote_start, $.escape),
-    _single_quote: ($) => alias($._single_quoted_symbol, $.quoted_symbol),
+    single_quoted_symbol: ($) => quoted($, $._single_quote_start, $.escape),
+    _single_quote: ($) => alias($.single_quoted_symbol, $.quoted_symbol),
     _incomplete_cst_quote: ($) => seq($._single_quote, $._pending_child_end),
-    _missing_single_quoted_symbol: ($) => quoted($, $._single_quote_start),
+    missing_single_quoted_symbol: ($) => quoted($, $._single_quote_start),
     _missing_single_quote: ($) =>
-      alias($._missing_single_quoted_symbol, $.quoted_symbol),
+      alias($.missing_single_quoted_symbol, $.quoted_symbol),
     _incomplete_missing_cst_quote: ($) =>
       seq($._missing_single_quote, $._pending_child_end),
-    _printed_symbol: ($) => quoted($, $._printed_quote_start),
+    printed_symbol: ($) => quoted($, $._printed_quote_start),
     _control_symbol: ($) =>
       seq($._control_quote_start, $.quote, $.escape, $.quote),
-    _invalid_quoted_symbol: ($) => spelling($, $._invalid_quote),
-    _incomplete_quoted_symbol: ($) => spelling($, $._incomplete_quote),
+    invalid_quoted_symbol: ($) => spelling($, $._invalid_quote),
+    incomplete_quoted_symbol: ($) => spelling($, $._incomplete_quote),
     header: ($) =>
       seq(
-        alias($._open_line, $.header_delimiter),
+        alias($.open_line, $.header_delimiter),
         repeat(
           choice(
             field("name", $.test_name),
@@ -269,7 +270,7 @@ export default grammar({
           ),
         ),
         choice(
-          alias($._close_line, $.header_delimiter),
+          alias($.close_line, $.header_delimiter),
           issue($, "missing_header_close"),
         ),
       ),
@@ -279,7 +280,13 @@ export default grammar({
         choice(
           seq(
             attributeName($, "cst", "error", "fail-fast", "skip"),
-            optional($._attribute_text),
+            optional(
+              spelling(
+                $,
+                $._attribute_tail,
+                alias($._spelling, $.text_fragment),
+              ),
+            ),
           ),
           seq(
             attributeName($, "language", "platform"),
@@ -327,7 +334,7 @@ export default grammar({
         choice(
           field(
             "symbol",
-            choice($.node_type, alias($._printed_symbol, $.quoted_symbol)),
+            choice($.node_type, alias($.printed_symbol, $.quoted_symbol)),
           ),
           issue($, "unclosed_quote"),
         ),
@@ -431,7 +438,7 @@ export default grammar({
               $._row_colon,
               optional($._stray_bytes),
               choice(
-                field("node", alias($._printed_symbol, $.quoted_symbol)),
+                field("node", alias($.printed_symbol, $.quoted_symbol)),
                 issue($, "missing_cst_quote"),
                 issue($, "unclosed_quote"),
                 issue($, "missing_cst_node"),
@@ -468,7 +475,7 @@ export default grammar({
         ),
         seq(field("row", $.integer), issue($, "missing_position_separator")),
       ),
-    integer: ($) => spelling($, $._integer_start),
+    integer: ($) => choice($._integer, spelling($, $._damaged_integer)),
     ...issueRules,
   },
 });

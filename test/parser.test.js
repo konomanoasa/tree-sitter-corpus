@@ -451,6 +451,24 @@ test("a closed missing symbol that can grow to EOF keeps the problems after it i
   assert.deepEqual(repaired.descendantsOfType("syntax_issue"), []);
 });
 
+test("text after a single-quoted missing symbol stays incomplete until its line ends", () => {
+  const source = "===\nRows\n:cst\n===\nx\n---\n0:0 - 0:0 MISSING: 'x' tail";
+  for (const [end, expected] of [
+    ["", { "'x'": "invalid_syntax", tail: "incomplete_syntax" }],
+    ["\n", { "'x'": "invalid_syntax", tail: "invalid_syntax" }],
+    ["'", { "'x' tail'": "invalid_syntax" }],
+  ]) {
+    const [entry] = cases(source + end);
+    const issues = entry.descendantsOfType("syntax_issue");
+    assert.deepEqual(
+      Object.fromEntries(
+        issues.map((issue) => [issue.text, issue.firstNamedChild?.type]),
+      ),
+      expected,
+    );
+  }
+});
+
 test("a pending header leaves earlier extra trees and missing field children invalid", () => {
   const source = "===\nT\n===\nx\n---\n(a) (before f:\n===\nCall (simple)";
   for (const tail of ["", "\n===\ny\n---\n(b)"]) {
@@ -616,12 +634,23 @@ test("flag attributes retain their effect and attached text without an argument 
     entry.descendantsOfType("attribute"),
   );
   assert.deepEqual(
-    attrs.map((attr) => [attr.childForFieldName("name")?.text, attr.text]),
+    attrs.map((attr) => [
+      attr.text,
+      ...attr.namedChildren.map((child) => [child.type, child.text]),
+    ]),
     [
-      ["skip", ":skip(no)"],
-      ["error", ":error("],
-      ["fail-fast", ":fail-fast()"],
-      ["cst", ":cst(bad) tail"],
+      [":skip(no)", ["attribute_name", "skip"], ["text_fragment", "(no)"]],
+      [":error(", ["attribute_name", "error"], ["text_fragment", "("]],
+      [
+        ":fail-fast()",
+        ["attribute_name", "fail-fast"],
+        ["text_fragment", "()"],
+      ],
+      [
+        ":cst(bad) tail",
+        ["attribute_name", "cst"],
+        ["text_fragment", "(bad) tail"],
+      ],
     ],
   );
   for (const attr of attrs) {
