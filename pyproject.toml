@@ -4,7 +4,7 @@ version = "0.5.0"
 description = "Tree-sitter grammar for Tree-sitter Corpus."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "LICENSE-UNICODE"]
 requires-python = ">=3.13"
 
 [project.urls]
@@ -66,6 +66,7 @@ split-on-trailing-comma = false
 [tool.uv]
 cache-keys = [
     { file = "LICENSE" },
+    { file = "LICENSE-UNICODE" },
     { file = "README.md" },
     { file = "bindings/python/*" },
     { file = "pyproject.toml" },

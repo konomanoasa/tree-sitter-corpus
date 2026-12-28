@@ -1,3 +1,6 @@
+import { extraSpace } from "./unicode/characters.js";
+import { characterClass } from "./unicode/ranges.js";
+
 const outcomes = ["invalid_syntax", "incomplete_syntax"];
 const missingParts = {
   header_close: ["incomplete_syntax"],
@@ -114,12 +117,13 @@ function attributeName($, ...names) {
   );
 }
 
-const spaces =
-  " \t\v\f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000";
-
 export default grammar({
   name: "corpus",
-  extras: ($) => [new RegExp(`[${spaces}]`, "u"), $._layout, $.comment],
+  extras: ($) => [
+    new RegExp(characterClass(extraSpace), "u"),
+    $._layout,
+    $.comment,
+  ],
   inline: ($) => [$._sexp_child, $._row_colon],
   externals: ($) => [
     $._start,

@@ -40,6 +40,18 @@ static void expect(void *scanner, Input *input, enum Token token) {
   input->lexer.lookahead = (unsigned char)input->text[input->pos];
 }
 
+static void initial_state_round_trips_as_zero_bytes(void) {
+  State state = {0};
+  char saved[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  unsigned bytes = tree_sitter_corpus_external_scanner_serialize(&state, saved);
+  assert(bytes == 0);
+
+  state.raw_left = 1;
+  assert(tree_sitter_corpus_external_scanner_serialize(&state, saved) > 0);
+  tree_sitter_corpus_external_scanner_deserialize(&state, NULL, bytes);
+  assert(state.raw_left == 0);
+}
+
 static void restored_state_selects_the_same_divider_with_a_long_suffix(void) {
   char suffix[TREE_SITTER_SERIALIZATION_BUFFER_SIZE * 2 + 1];
   memset(suffix, 'X', sizeof(suffix) - 1);
@@ -118,6 +130,7 @@ static void restored_comment_preserves_text_after_the_marker(void) {
 }
 
 int main(void) {
+  initial_state_round_trips_as_zero_bytes();
   restored_state_selects_the_same_divider_with_a_long_suffix();
   restored_comment_preserves_text_after_the_marker();
   return 0;

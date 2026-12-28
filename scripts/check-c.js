@@ -14,7 +14,6 @@ const scanner = "src/scanner.c";
 const contract = "test/scanner.test.c";
 const sources = [
   "bindings/c/tree_sitter/tree-sitter-corpus.h",
-  "bindings/go/scanner.c",
   "bindings/node/binding.cc",
   "bindings/python/binding.c",
   "bindings/swift/corpus.h",

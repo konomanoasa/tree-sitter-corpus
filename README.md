@@ -10,6 +10,8 @@
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
 Tree-sitter 0.27.3 test corpus files.
 
+This grammar was written from scratch.
+
 ## Installation
 
 ```sh
@@ -27,6 +29,7 @@ npm test
 
 [Tree-sitter corpus tests](https://tree-sitter.github.io/tree-sitter/creating-parsers/5-writing-tests.html)
 
-## License
+## Licenses
 
-[MIT](LICENSE)
+- [MIT](LICENSE)
+- [Unicode License V3](LICENSE-UNICODE)

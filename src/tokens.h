@@ -2,6 +2,8 @@
 #ifndef TREE_SITTER_CORPUS_TOKENS_H
 #define TREE_SITTER_CORPUS_TOKENS_H
 
+#include "tree_sitter/parser.h"
+
 enum Token {
   START,
   PREAMBLE,
@@ -80,6 +82,21 @@ enum Token {
   ERROR_MARKER,
   ERROR_SENTINEL,
   TOKEN_COUNT,
+};
+
+/* Unicode 18.0.0. See LICENSE-UNICODE. */
+static const TSCharacterRange inline_space_ranges[] = {
+  {0x9, 0x9},
+  {0xb, 0xd},
+  {0x20, 0x20},
+  {0x85, 0x85},
+  {0xa0, 0xa0},
+  {0x1680, 0x1680},
+  {0x2000, 0x200a},
+  {0x2028, 0x2029},
+  {0x202f, 0x202f},
+  {0x205f, 0x205f},
+  {0x3000, 0x3000},
 };
 
 #endif

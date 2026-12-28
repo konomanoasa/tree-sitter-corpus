@@ -14,12 +14,12 @@
   "files": [
     "CMakeLists.txt",
     "Cargo.toml",
+    "LICENSE-UNICODE",
     "Makefile",
     "Package.swift",
     "binding.gyp",
     "bindings/c/*.pc.in",
     "bindings/c/tree_sitter/*.h",
-    "bindings/go/*.c",
     "bindings/go/*.go",
     "bindings/node/*.cc",
     "bindings/node/*.js",
@@ -35,6 +35,7 @@
     "grammar.js",
     "pyproject.toml",
     "queries/*.scm",
+    "scripts/generate-unicode.js",
     "scripts/tree-sitter.js",
     "setup.py",
     "src/*.c",
@@ -44,7 +45,9 @@
     "test/go/bindings_test.go",
     "test/rust/bindings.test.rs",
     "test/swift/bindings.test.swift",
-    "tree-sitter.json"
+    "tree-sitter.json",
+    "unicode/*.js",
+    "unicode/*.json"
   ],
   "publishConfig": {
     "access": "public"
@@ -56,6 +59,7 @@
     "check:queries": "npm run tree-sitter -- check-queries",
     "format": "biome format --write .",
     "generate": "npm run tree-sitter -- generate-all",
+    "generate:unicode": "node scripts/generate-unicode.js",
     "install": "node-gyp-build",
     "test": "npm run tree-sitter -- test-corpus --rebuild && node-gyp build && node --test --test-concurrency=1 test/build.test.js test/cst.test.js test/highlight.test.js test/incremental.test.js test/node/bindings.test.js test/parser.test.js && node scripts/check-c.js --test",
     "test:fuzz": "npm run tree-sitter -- fuzz-all --iterations 100 --edits 5",

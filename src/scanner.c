@@ -119,20 +119,11 @@ static bool end_of_line(TSLexer *lexer) {
 }
 
 static bool inline_space(int32_t c) {
-  return c == ' ' ||
-    c == '\t' ||
-    c == '\v' ||
-    c == '\f' ||
-    c == '\r' ||
-    c == 0x85 ||
-    c == 0xa0 ||
-    c == 0x1680 ||
-    (c >= 0x2000 && c <= 0x200a) ||
-    c == 0x2028 ||
-    c == 0x2029 ||
-    c == 0x202f ||
-    c == 0x205f ||
-    c == 0x3000;
+  return set_contains(
+    inline_space_ranges,
+    sizeof(inline_space_ranges) / sizeof(*inline_space_ranges),
+    c
+  );
 }
 
 static bool undecodable(int32_t c) {
@@ -997,7 +988,7 @@ void tree_sitter_corpus_external_scanner_destroy(void *payload) {
 }
 unsigned
 tree_sitter_corpus_external_scanner_serialize(void *payload, char *buffer) {
-  if (!payload) return 0;
+  if (!payload || !memcmp(payload, &(State){0}, sizeof(State))) return 0;
   memcpy(buffer, payload, sizeof(State));
   return sizeof(State);
 }

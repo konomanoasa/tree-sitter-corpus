@@ -54,11 +54,13 @@ test("the query captures the selected divider and leaves the three input lines u
     );
     const result = runner.run([
       "highlight",
-      "--scope",
-      "source.corpus",
       "--check",
       "--captures-path",
       allowed,
+      "--config-path",
+      runner.configPath,
+      "--scope",
+      "source.corpus",
       path,
     ]);
     assert.ifError(result.error);

@@ -337,6 +337,55 @@ test("a comment keeps its marker when its entire body is removed and restored", 
   );
 });
 
+const unsuffixedCases = [
+  "===\nOne\n===\nx\n---\n(a)\n",
+  "===\nTwo\n===\ny\n---\n(b)\n",
+  "===\nThree\n===\nz\n---\n(c)\n",
+  "===\nFour\n===\nw\n---\n(old)\n",
+].join("");
+
+test("editing the last output in a file without suffixes reuses an earlier case", () => {
+  const at = unsuffixedCases.indexOf("old");
+  checkHistory(
+    unsuffixedCases,
+    [
+      [at, "old", "new"],
+      [at, "new", "old"],
+    ],
+    (root, i, previous) => {
+      const second = root.namedChild(1);
+      assert.equal(second?.type, "test_case");
+      assert.equal(second.id, previous.rootNode.namedChild(1).id);
+      assert.equal(
+        root.lastNamedChild.childForFieldName("expected")?.text,
+        i === 0 ? "(new)" : "(old)",
+      );
+    },
+  );
+});
+
+test("appending the first suffixed case turns earlier cases into a preamble until removed", () => {
+  const tail = "===X\nFive\n===X\nv\n---X\n(e)\n";
+  const at = unsuffixedCases.length;
+  checkHistory(
+    unsuffixedCases,
+    [
+      [at, "", tail],
+      [at, tail, ""],
+    ],
+    (root, i) => {
+      assert.deepEqual(
+        root.descendantsOfType("preamble").map((node) => node.text),
+        i === 0 ? [unsuffixedCases] : [],
+      );
+      assert.deepEqual(
+        root.descendantsOfType("test_name").map((name) => name.text),
+        i === 0 ? ["Five"] : ["One", "Two", "Three", "Four"],
+      );
+    },
+  );
+});
+
 test("changing a suffix makes the formerly matching divider part of the input", () => {
   const initial = "===X\nOne\n===X\nx\n---X\n(root)";
   const at = initial.lastIndexOf("X");

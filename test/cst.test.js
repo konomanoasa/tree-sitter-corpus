@@ -4,14 +4,25 @@ import { join } from "node:path";
 import { test } from "node:test";
 import Corpus from "@konomanoasa/tree-sitter-corpus";
 import Parser from "tree-sitter";
-import { copyFiles, createTreeSitter } from "../scripts/tree-sitter.js";
+import {
+  copyFiles,
+  createTreeSitter,
+  grammars,
+} from "../scripts/tree-sitter.js";
+
+const cliFiles = [
+  "src",
+  "tree-sitter.json",
+  ...grammars[0].externalFiles,
+  ...grammars[0].highlights,
+];
 
 test("header discovery and test names agree with the CLI across blank lines and attributes", () => {
   const parser = new Parser();
   parser.setLanguage(Corpus);
   const runner = createTreeSitter();
   try {
-    copyFiles(["src", "tree-sitter.json", "queries"], runner.directory);
+    copyFiles(cliFiles, runner.directory);
     const directory = join(runner.directory, "test", "corpus");
     mkdirSync(directory, { recursive: true });
     const path = join(directory, "header.txt");
@@ -412,7 +423,7 @@ test("a decoding failure joins the name it touches and otherwise keeps the later
 test("an initial UTF-8 BOM hides the first header from CLI discovery but preserves its parser byte range", () => {
   const runner = createTreeSitter();
   try {
-    copyFiles(["src", "tree-sitter.json", "queries"], runner.directory);
+    copyFiles(cliFiles, runner.directory);
     const directory = join(runner.directory, "test", "corpus");
     mkdirSync(directory, { recursive: true });
     const path = join(directory, "header.txt");

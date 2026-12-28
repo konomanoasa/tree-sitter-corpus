@@ -1043,7 +1043,16 @@ test("spacing does not hide an extra root or a missing coordinate column", () =>
 });
 
 test("Unicode whitespace separates attributes, comments, and children while input and arguments keep their text", () => {
-  for (const space of ["\u0085", "\u00a0", "\u2003", "\u2028", "\u3000"]) {
+  for (const space of [
+    "\v",
+    "\f",
+    "\u0085",
+    "\u00a0",
+    "\u2003",
+    "\u200a",
+    "\u2028",
+    "\u3000",
+  ]) {
     const [active, skipped] = cases(
       [
         "===",
@@ -1079,6 +1088,13 @@ test("Unicode whitespace separates attributes, comments, and children while inpu
     assert.equal(active.descendantsOfType("comment")[0]?.text, "; note");
     assert.equal(skipped.descendantsOfType("attribute_name")[0]?.text, "skip");
   }
+});
+
+test("zero width space and an embedded BOM stay in test names and node types", () => {
+  const name = "\u200bword\ufeff";
+  const [entry] = cases(`===\n${name}\n===\nx\n---\n(${name})`);
+  assert.equal(entry.descendantsOfType("test_name")[0]?.text, name);
+  assert.equal(entry.descendantsOfType("node_type")[0]?.text, name);
 });
 
 test("a lone CR stays inside a physical line while CRLF terminates a damaged spelling", () => {

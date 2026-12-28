@@ -52,6 +52,7 @@ test("sdist, wheel and npm archives install the public Python binding in isolate
     const source = join(directory, "source");
     for (const path of [
       "LICENSE",
+      "LICENSE-UNICODE",
       "README.md",
       "bindings/python",
       "pyproject.toml",
