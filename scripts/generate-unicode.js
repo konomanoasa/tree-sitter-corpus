@@ -5,7 +5,7 @@ const output = new URL("../unicode/properties.json", import.meta.url);
 const version = "18.0.0";
 const sources = [`https://www.unicode.org/Public/${version}/ucd/PropList.txt`];
 
-async function readUcd(source) {
+async function readUcd(source, version) {
   const response = await fetch(source, { signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${source} returned ${response.status}`);
   const text = await response.text();
@@ -31,7 +31,7 @@ const check = process.argv[2] === "--check";
 if (process.argv.length !== (check ? 3 : 2))
   throw new Error("Usage: node scripts/generate-unicode.js [--check]");
 
-const propList = await readUcd(sources[0]);
+const propList = await readUcd(sources[0], version);
 const properties = {
   White_Space: propertyRanges(propList, /^White_Space$/),
 };

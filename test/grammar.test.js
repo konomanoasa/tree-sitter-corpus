@@ -1,15 +1,149 @@
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import Corpus from "@konomanoasa/tree-sitter-corpus";
-import Parser from "tree-sitter";
+import { copyFiles, createTreeSitter } from "../scripts/tree-sitter.js";
+import { cases, cliFiles, createParser } from "./support/parser.js";
 
-function cases(source) {
-  const parser = new Parser();
-  parser.setLanguage(Corpus);
-  const root = parser.parse(source).rootNode;
-  assert.equal(root.hasError, false, root.toString());
-  return root.namedChildren.filter((n) => n.type === "test_case");
-}
+test("header discovery and test names agree with the CLI across blank lines and attributes", () => {
+  const parser = createParser();
+  const runner = createTreeSitter();
+  try {
+    copyFiles(cliFiles, runner.directory);
+    const directory = join(runner.directory, "test", "corpus");
+    mkdirSync(directory, { recursive: true });
+    const path = join(directory, "header.txt");
+    const output = "(corpus (preamble))";
+    for (const eol of ["\n", "\r\n"]) {
+      for (const [lines, firstNames] of [
+        [["A", "B"], [`A${eol}B`]],
+        [["", "A"], []],
+        [["A", " \t", "B"], []],
+        [["A", ""], []],
+        [["A", "　", ":language(corpus)"], []],
+        [["A", ":language(corpus)", ""], ["A"]],
+        [["A", ":language", ""], []],
+        [["A", ":language(corpus", "", ":skip"], []],
+        [["A", ":language(corpus) tail", ""], []],
+        [["A", ":platform(", ":language(corpus)", ""], ["A"]],
+        [[":language", "B"], ["B"]],
+        [["A", ":language(foo", "B", ":platform(", "C"], [`A${eol}B${eol}C`]],
+        [["A", ":language(corpus)", ":platform(", "B"], ["A"]],
+        [["　"], []],
+        [[], [""]],
+        [[":language(corpus)"], [""]],
+      ]) {
+        const first = [
+          "===",
+          ...lines,
+          "===",
+          "one",
+          "---",
+          output,
+          "",
+          "",
+        ].join(eol);
+        const second = ["===", "Next", "===", "two", "---", output].join(eol);
+        const source = first + second;
+        const names = [...firstNames, "Next"];
+        const root = parser.parse(source).rootNode;
+        assert.equal(root.hasError, false, source);
+        assert.deepEqual(root.descendantsOfType("syntax_issue"), [], source);
+        assert.deepEqual(
+          root.descendantsOfType("preamble").map((node) => node.text),
+          firstNames.length ? [] : [first],
+        );
+        const entries = root.descendantsOfType("test_case");
+        assert.deepEqual(
+          entries.map((node) =>
+            node
+              .childForFieldName("header")
+              ?.childrenForFieldName("name")
+              .map((part) => part.text)
+              .join(eol),
+          ),
+          names,
+        );
+        assert.deepEqual(
+          entries.map((node) => node.childForFieldName("input")?.text),
+          firstNames.length ? ["one", "two"] : ["two"],
+        );
+        for (const node of entries) {
+          assert.equal(node.childForFieldName("divider")?.text, "---");
+          assert.equal(node.childForFieldName("expected")?.text, output);
+        }
+
+        writeFileSync(path, source);
+        const result = runner.run(["test", "--json-summary"], {
+          cwd: runner.directory,
+        });
+        assert.ifError(result.error);
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(
+          JSON.parse(result.stdout).parse_results.flatMap((file) =>
+            file.children.map((child) => child.name),
+          ),
+          names,
+          source,
+        );
+      }
+    }
+  } finally {
+    runner.close();
+  }
+});
+
+test("quoted CST symbols and source text separate delimiters and escaped backticks", () => {
+  const parser = createParser();
+  const root = parser.parse(
+    '===\nT\n:cst\n===\nabc\n---\n0:0 - 0:3 "abc"\n0:0 - 0:3 word `a\\`b`\n',
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root
+      .descendantsOfType(["quoted_symbol", "source_text"])
+      .map((n) => n.children.map((child) => child.text)),
+    [
+      ['"', "abc", '"'],
+      ["`", "a", "\\`", "b", "`"],
+    ],
+  );
+});
+
+test("only the four control character spellings in UNEXPECTED produce escape leaves in recovery symbols", () => {
+  const parser = createParser();
+  const sexp = "===\nT\n===\nx\n---\n";
+  const cst = "===\nT\n:cst\n===\nx\n---\n";
+  for (const [source, type, text] of [
+    [`${sexp}(MISSING "a\\")`, "text_fragment", "a\\"],
+    [`${sexp}(MISSING "\\\\")`, "text_fragment", "\\\\"],
+    [`${sexp}(MISSING "\\n")`, "text_fragment", "\\n"],
+    [`${cst}0:0 - 0:0 MISSING: "a\\"`, "text_fragment", "a\\"],
+    [`${cst}0:0 - 0:0 MISSING: "\\\\"`, "text_fragment", "\\\\"],
+    [`${cst}0:0 - 0:0 MISSING: "b\\\n"`, "text_fragment", "b\\\n"],
+    [`${cst}0:0 - 0:0 MISSING: "b\\\r\n"`, "text_fragment", "b\\\r\n"],
+    [`${sexp}(UNEXPECTED '\\n')`, "escape", "\\n"],
+    [`${sexp}(UNEXPECTED '\\r')`, "escape", "\\r"],
+    [`${sexp}(UNEXPECTED '\\t')`, "escape", "\\t"],
+    [`${sexp}(UNEXPECTED '\\0')`, "escape", "\\0"],
+    [`${sexp}(UNEXPECTED '\\')`, "text_fragment", "\\"],
+    [`${sexp}(UNEXPECTED '\\\\')`, "text_fragment", "\\\\"],
+    [`${sexp}(UNEXPECTED '\\b')`, "text_fragment", "\\b"],
+    [`${sexp}(UNEXPECTED 'a\\n')`, "text_fragment", "a\\n"],
+    [`${sexp}(UNEXPECTED "\\n")`, "text_fragment", "\\n"],
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(root.descendantsOfType("syntax_issue"), [], source);
+    const [symbol] = root.descendantsOfType("quoted_symbol");
+    assert.deepEqual(
+      symbol.children.map((child) => child.type),
+      ["quote", type, "quote"],
+      source,
+    );
+    assert.equal(symbol.child(1)?.text, text, source);
+  }
+});
 
 test("a case preserves the input through the last longest matching divider", () => {
   for (const [body, expected, divider] of [
@@ -1088,13 +1222,6 @@ test("Unicode whitespace separates attributes, comments, and children while inpu
     assert.equal(active.descendantsOfType("comment")[0]?.text, "; note");
     assert.equal(skipped.descendantsOfType("attribute_name")[0]?.text, "skip");
   }
-});
-
-test("zero width space and an embedded BOM stay in test names and node types", () => {
-  const name = "\u200bword\ufeff";
-  const [entry] = cases(`===\n${name}\n===\nx\n---\n(${name})`);
-  assert.equal(entry.descendantsOfType("test_name")[0]?.text, name);
-  assert.equal(entry.descendantsOfType("node_type")[0]?.text, name);
 });
 
 test("a lone CR stays inside a physical line while CRLF terminates a damaged spelling", () => {

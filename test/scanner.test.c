@@ -26,6 +26,13 @@ static void mock_mark_end(TSLexer *lexer) {
   input->marked = input->pos;
 }
 
+#ifdef TREE_SITTER_REUSE_ALLOCATOR
+#include <stdlib.h>
+void *(*ts_current_calloc)(size_t, size_t) = calloc;
+void *(*ts_current_realloc)(void *, size_t) = realloc;
+void (*ts_current_free)(void *) = free;
+#endif
+
 #include "../src/scanner.c"
 
 static void expect(void *scanner, Input *input, enum Token token) {

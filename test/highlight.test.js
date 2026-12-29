@@ -5,12 +5,12 @@ import { test } from "node:test";
 import Corpus from "@konomanoasa/tree-sitter-corpus";
 import Parser from "tree-sitter";
 import { createTreeSitter, root } from "../scripts/tree-sitter.js";
+import { createParser } from "./support/parser.js";
 
 test("the query captures the selected divider and leaves the three input lines uncolored", () => {
   const source =
     "===\nWords\n:language(probe)\n===\na\n---\n; input\n------\n;\n; note\n(root name: (word))";
-  const parser = new Parser();
-  parser.setLanguage(Corpus);
+  const parser = createParser();
   const node = parser.parse(source).rootNode;
   const query = new Parser.Query(Corpus, Corpus.HIGHLIGHTS_QUERY);
   const captures = query.captures(node);
@@ -72,8 +72,7 @@ test("the query captures the selected divider and leaves the three input lines u
 });
 
 test("quoted text highlights escapes according to the output format and recovery marker", () => {
-  const parser = new Parser();
-  parser.setLanguage(Corpus);
+  const parser = createParser();
   const source =
     '===\nT\n:cst\n===\nabc\n---\n0:0 - 0:3 "a\\nb"\n0:0 - 0:3 word `a\\`b`\n0:3 - 0:3 MISSING: "\\n"\n' +
     "===\nS\n===\nx\n---\n(r (MISSING \"\\n\") (UNEXPECTED '\\n'))";

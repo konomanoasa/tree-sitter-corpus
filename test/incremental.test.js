@@ -2,34 +2,17 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import Corpus from "@konomanoasa/tree-sitter-corpus";
-import Parser from "tree-sitter";
 import { createTreeSitter } from "../scripts/tree-sitter.js";
+import { snapshot } from "./support/cst.js";
+import { createParser } from "./support/parser.js";
 
 function point(source, index) {
   const lines = source.slice(0, index).split("\n");
   return { row: lines.length - 1, column: lines.at(-1).length };
 }
 
-function snapshot(node) {
-  return [
-    node.type,
-    node.isNamed,
-    node.isMissing,
-    node.startIndex,
-    node.endIndex,
-    node.startPosition,
-    node.endPosition,
-    node.children.map((child, index) => [
-      node.fieldNameForChild(index),
-      snapshot(child),
-    ]),
-  ];
-}
-
 function checkHistory(initial, changes, verify) {
-  const parser = new Parser();
-  parser.setLanguage(Corpus);
+  const parser = createParser();
   let source = initial;
   let tree = parser.parse(source);
   for (const [i, [startIndex, remove, insert]] of changes.entries()) {
@@ -575,8 +558,7 @@ test("inserting and removing a coordinate splits and rejoins a multiline missing
 test("adding a line to the header or input of a later case reuses the rows of its expected output", () => {
   const source =
     "===X\nOne\n===X\nx\n---X\n(root)\n===X\nRows\n:cst\n===X\nab\n---X\n0:0 - 0:1 a\n0:1 - 0:2 b\n";
-  const parser = new Parser();
-  parser.setLanguage(Corpus);
+  const parser = createParser();
   const rows = (root) =>
     root.descendantsOfType("cst_entry").map((row) => row.id);
   for (const { startIndex, insert } of [

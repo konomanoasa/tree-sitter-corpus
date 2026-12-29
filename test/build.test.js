@@ -11,10 +11,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createTreeSitter } from "../scripts/tree-sitter.js";
+import { copyFiles, createTreeSitter } from "../scripts/tree-sitter.js";
 import {
   assertLicenses,
   configuration,
@@ -55,24 +55,21 @@ test("npm metadata matches the grammar, lockfile and license", {
   });
 });
 
-test("grammar names, scopes, paths and file types match the supported languages", () => {
-  assert.deepEqual(
-    configuration.grammars.map(
-      ({ name, scope, path, "file-types": fileTypes }) => [
-        name,
-        scope,
-        path,
-        fileTypes,
+test("grammar registrations match the supported languages", () => {
+  assert.deepEqual(configuration.grammars, [
+    {
+      name: "corpus",
+      title: "Tree-sitter Corpus",
+      scope: "source.corpus",
+      path: ".",
+      highlights: "queries/highlights.scm",
+      "external-files": [
+        "src/tokens.h",
+        "unicode/characters.js",
+        "unicode/properties.json",
+        "unicode/ranges.js",
       ],
-    ),
-    [["corpus", "source.corpus", ".", undefined]],
-  );
-  assert.equal(configuration.grammars[0].highlights, "queries/highlights.scm");
-  assert.deepEqual(configuration.grammars[0]["external-files"], [
-    "src/tokens.h",
-    "unicode/characters.js",
-    "unicode/properties.json",
-    "unicode/ranges.js",
+    },
   ]);
 });
 
@@ -85,28 +82,36 @@ function checkGenerated(directory, expectedStatus) {
   ).stderr;
 }
 
-test("generation reports stale and missing files without rewriting them", {
+test("generation reports changes and missing files without rewriting them", {
   skip: !referencePlatform,
 }, () => {
   const cache = join(root, "node_modules", ".cache");
   mkdirSync(cache, { recursive: true });
   using scratch = mkdtempDisposableSync(join(cache, "generated-check-"));
   const directory = scratch.path;
-  const paths = new Set(["package.json", "scripts", "tree-sitter.json"]);
-  for (const { path, "external-files": files } of configuration.grammars) {
-    paths.add(join(path, "grammar.js"));
-    paths.add(join(path, "src"));
-    for (const file of files) paths.add(file);
-  }
-  for (const path of paths)
-    cpSync(join(root, path), join(directory, path), { recursive: true });
-
+  const { grammars } = configuration;
+  copyFiles(
+    [
+      "package.json",
+      "scripts",
+      "tree-sitter.json",
+      ...grammars.flatMap(({ path, highlights, "external-files": files }) => [
+        join(path, "grammar.js"),
+        join(path, "src"),
+        highlights,
+        ...files,
+      ]),
+    ],
+    directory,
+  );
   checkGenerated(directory, 0);
 
-  const staleFiles = configuration.grammars.flatMap(({ path }) =>
-    ["node-types.json", "tokens.h"].map((file) => join(path, "src", file)),
-  );
-  const missingFiles = configuration.grammars.map(({ path }) =>
+  const headers = ["src/tokens.h"].map((file) => normalize(file));
+  const staleFiles = [
+    ...headers,
+    ...grammars.map(({ path }) => join(path, "src", "node-types.json")),
+  ];
+  const missingFiles = grammars.map(({ path }) =>
     join(path, "src", "parser.c"),
   );
   for (const file of staleFiles) appendFileSync(join(directory, file), "\n");
@@ -230,7 +235,7 @@ syncBuiltinESMExports();
   });
 }
 
-test("npm archives reproduce all generated files for every grammar", () => {
+test("npm archives reproduce all generated files", () => {
   using scratch = mkdtempDisposableSync(join(tmpdir(), "grammar-dist-"));
   const directory = scratch.path;
   const source = unpackNpmArchive(directory);
