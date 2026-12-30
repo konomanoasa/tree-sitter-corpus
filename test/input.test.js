@@ -246,7 +246,7 @@ test("a decoding failure joins the name it touches and otherwise keeps the later
           ],
           [
             '0:0 - 0:0 MISSING: "x\n1 ! : ! 2 - :!a',
-            "(cst_entry start: (position) end: (position) missing: (missing_marker) issue: (syntax_issue (invalid_syntax (unclosed_quoted_symbol)))) (cst_entry start: (position row: (integer) ! ! column: (integer)) issue: (syntax_issue (invalid_syntax (missing_end_position))) issue: (syntax_issue (invalid_syntax (missing_field_name))) node: (node_type ! (text_fragment)))",
+            "(cst_entry start: (position) end: (position) missing: (missing_marker) node: (quoted_symbol (quote) (text_fragment) issue: (syntax_issue (invalid_syntax (missing_quote_close))))) (cst_entry start: (position row: (integer) ! ! column: (integer)) issue: (syntax_issue (invalid_syntax (missing_end_position))) issue: (syntax_issue (invalid_syntax (missing_field_name))) node: (node_type ! (text_fragment)))",
           ],
           [
             ":!a\n0:!a\n0 !",
@@ -270,6 +270,10 @@ test("a decoding failure joins the name it touches and otherwise keeps the later
           [
             "(MISSING ! ')')",
             "type: (node_type) ! symbol: (quoted_symbol (quote) (text_fragment) (quote))",
+          ],
+          [
+            "(UNEXPECTED 2!3)",
+            "type: (node_type) symbol: (integer (text_fragment) ! (text_fragment))",
           ],
           [
             '(a "b!c" (d))',
@@ -377,24 +381,52 @@ test("only the initial BOM is omitted and an embedded NUL keeps the rest of its 
   );
 });
 
-test("a decoding failure splits a missing symbol after the literal backslash", () => {
+test("a decoding failure after a backslash separates the backslash from the text before it only where it starts an escape", () => {
   const parser = createParser();
-  const root = parser.parse(
-    '===\nT\n===\nx\n---\n(MISSING "a\\\ud800b")',
-  ).rootNode;
-  assert.equal(root.hasError, false);
-  const [symbol] = root.descendantsOfType("quoted_symbol");
-  assert.deepEqual(
-    symbol.children.map((child) => [child.type, child.text]),
-    [
-      ["quote", '"'],
-      ["text_fragment", "a\\"],
-      ["syntax_issue", "\ud800"],
-      ["text_fragment", "b"],
-      ["quote", '"'],
-    ],
-  );
-  assert.equal(symbol.descendantsOfType("invalid_encoding").length, 1);
+  const tree = "===\nT\n===\nx\n---\n";
+  const row = "===\nT\n:cst\n===\nx\n---\n0:0 - 0:1 ";
+  for (const { source, type, quote, before } of [
+    {
+      source: `${tree}(MISSING "a\\\ud800b")`,
+      type: "quoted_symbol",
+      quote: '"',
+      before: ["a\\"],
+    },
+    {
+      source: `${tree}(r "a\\\ud800b")`,
+      type: "quoted_symbol",
+      quote: '"',
+      before: ["a", "\\"],
+    },
+    {
+      source: `${row}"a\\\ud800b"`,
+      type: "quoted_symbol",
+      quote: '"',
+      before: ["a", "\\"],
+    },
+    {
+      source: `${row}r \`a\\\ud800b\``,
+      type: "source_text",
+      quote: "`",
+      before: ["a", "\\"],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [symbol] = root.descendantsOfType(type);
+    assert.deepEqual(
+      symbol.children.map((child) => [child.type, child.text]),
+      [
+        ["quote", quote],
+        ...before.map((text) => ["text_fragment", text]),
+        ["syntax_issue", "\ud800"],
+        ["text_fragment", "b"],
+        ["quote", quote],
+      ],
+      source,
+    );
+    assert.equal(symbol.descendantsOfType("invalid_encoding").length, 1);
+  }
 });
 
 test("a UTF-16 buffer boundary that splits a character leaves every lexeme and issue unchanged", () => {

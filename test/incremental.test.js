@@ -49,6 +49,7 @@ test("terminating and reopening an unfinished spelling changes its outcome in pl
     [`${output}(a b`, ")", "unexpected_child_symbol", "b"],
     [`${header}:language(x) tail`, "\n", "unexpected_attribute_text", "tail"],
     [`${output}-`, "\n", "unexpected_output", "-"],
+    [`${output}(MISSING "x`, "\n", "missing_quote_close", ""],
     [
       `${header}:cst\n===X\nx\n---X\n0:0 - 0:0 MISSING: "x" tail`,
       "\n1:0 - 1:1 word",
@@ -302,6 +303,26 @@ test("removing an expected tree before a semicolon makes the rest of the line a 
   );
 });
 
+test("a tree that replaces the last of several comments becomes the child of the field before them until the comment returns", () => {
+  const initial =
+    "===X\nT\n===X\nx\n---X\n(r a: \ud800\n; one\n\n; two\n; three\n)";
+  const at = initial.indexOf("; three");
+  checkHistory(
+    initial,
+    [
+      [at, "; three", "(b)"],
+      [at, "(b)", "; three"],
+    ],
+    (root, i) => {
+      const [field] = root.descendantsOfType("field_child");
+      assert.equal(
+        field.childForFieldName("child")?.text,
+        i === 0 ? "(b)" : undefined,
+      );
+    },
+  );
+});
+
 test("a comment keeps its marker when its entire body is removed and restored", () => {
   const initial = "===\nT\n===\nx\n---\n; ; note\r\n(r)";
   const at = initial.indexOf(";") + 1;
@@ -543,13 +564,13 @@ test("inserting and removing a coordinate splits and rejoins a multiline missing
         root
           .descendantsOfType("cst_entry")
           .map((row) => row.childForFieldName("node")?.text),
-        i === 0 ? [undefined, '"y"'] : ['"x\n"y"'],
+        i === 0 ? ['"x', '"y"'] : ['"x\n"y"'],
       );
       assert.deepEqual(
         root
-          .descendantsOfType("unclosed_quoted_symbol")
-          .map((node) => node.text),
-        i === 0 ? ['"x'] : [],
+          .descendantsOfType("missing_quote_close")
+          .map((node) => node.startIndex),
+        i === 0 ? [at - 1] : [],
       );
     },
   );

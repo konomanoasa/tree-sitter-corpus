@@ -139,9 +139,12 @@ x
           row: (integer)
           column: (integer))
         missing: (missing_marker)
-        issue: (syntax_issue
-          (invalid_syntax
-            (unclosed_quoted_symbol))))
+        node: (quoted_symbol
+          (quote)
+          (text_fragment)
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_quote_close)))))
       (cst_entry
         start: (position
           issue: (syntax_issue
@@ -331,7 +334,12 @@ x
         missing: (missing_marker)
         issue: (syntax_issue
           (invalid_syntax
-            (unclosed_quoted_symbol))))
+            (invalid_cst_text
+              (quoted_symbol
+                (quote)
+                issue: (syntax_issue
+                  (invalid_syntax
+                    (missing_quote_close))))))))
       issue: (syntax_issue
         (invalid_syntax
           (invalid_cst_text)))
@@ -342,12 +350,112 @@ x
         end: (position
           row: (integer)
           column: (integer))
-        issue: (syntax_issue
-          (invalid_syntax
-            (unclosed_quoted_symbol))))
+        node: (quoted_symbol
+          (quote)
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_quote_close)))))
       issue: (syntax_issue
         (invalid_syntax
           (invalid_cst_text))))))
+
+==================|
+An unclosed quote keeps its text and escapes through the end of its line
+==================|
+===
+Tree
+===
+x
+---
+(a "b\"c (d)
+(MISSING "\n e)
+===
+Rows
+:cst
+===
+y
+---
+0:0 - 0:1 'f\
+0:1 - 0:2 g `h\`i
+---|
+
+(corpus
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      (header_delimiter))
+    input: (input)
+    divider: (divider)
+    expected: (s_expression
+      type: (node_type)
+      issue: (syntax_issue
+        (invalid_syntax
+          (unexpected_child_symbol
+            (quoted_symbol
+              (quote)
+              (text_fragment)
+              (escape)
+              (text_fragment)
+              issue: (syntax_issue
+                (invalid_syntax
+                  (missing_quote_close)))))))
+      (s_expression
+        type: (node_type)
+        symbol: (quoted_symbol
+          (quote)
+          (text_fragment)
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_quote_close))))
+        issue: (syntax_issue
+          (invalid_syntax
+            (missing_node_close))))
+      issue: (syntax_issue
+        (invalid_syntax
+          (missing_node_close)))))
+  (test_case
+    header: (header
+      (header_delimiter)
+      name: (test_name)
+      attribute: (attribute
+        name: (attribute_name))
+      (header_delimiter))
+    input: (input)
+    divider: (divider)
+    expected: (cst_output
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_cst_text
+              (quoted_symbol
+                (quote)
+                (text_fragment)
+                issue: (syntax_issue
+                  (invalid_syntax
+                    (missing_quote_close))))))))
+      (cst_entry
+        start: (position
+          row: (integer)
+          column: (integer))
+        end: (position
+          row: (integer)
+          column: (integer))
+        node: (node_type)
+        text: (source_text
+          (quote)
+          (text_fragment)
+          (escape)
+          (text_fragment)
+          issue: (syntax_issue
+            (incomplete_syntax
+              (missing_quote_close))))))))
 
 ==================|
 Text after a platform argument keeps the name open until a flag ends it

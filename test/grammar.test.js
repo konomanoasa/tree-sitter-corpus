@@ -29,6 +29,8 @@ test("header discovery and test names agree with the CLI across blank lines and 
         [[":language", "B"], ["B"]],
         [["A", ":language(foo", "B", ":platform(", "C"], [`A${eol}B${eol}C`]],
         [["A", ":language(corpus)", ":platform(", "B"], ["A"]],
+        [["A", ":fails"], [`A${eol}:fails`]],
+        [["A", ":fails", ""], []],
         [["　"], []],
         [[], [""]],
         [[":language(corpus)"], [""]],
@@ -433,6 +435,16 @@ test("appending to an unfinished spelling resolves its issue without changing ea
   check(cst, "cst_entry", "invalid_cst_text", [
     ['0:0 - 0:0 MISSING: "x" tail', '"', "tail"],
   ]);
+  check(output, "quoted_symbol", "missing_quote_close", [
+    ['(MISSING "x', '")', ""],
+    ["(UNEXPECTED '\\n", "')", ""],
+  ]);
+  check(cst, "quoted_symbol", "missing_quote_close", [
+    ['0:0 - 0:1 "a\\', '""', ""],
+  ]);
+  check(cst, "source_text", "missing_quote_close", [
+    ["0:0 - 0:1 a `b", "`", ""],
+  ]);
 });
 
 test("closed constructs and fragments that cannot become the selected marker stay invalid", () => {
@@ -500,7 +512,7 @@ test("a pending header covers nested issues in both expected output formats", ()
         "missing_node_type",
         "missing_field_child",
         "extra_expected_tree",
-        "unclosed_quoted_symbol",
+        "missing_quote_close",
         "unexpected_child_symbol",
       ],
     },
@@ -520,7 +532,7 @@ test("a pending header covers nested issues in both expected output formats", ()
         "missing_cst_node",
         "missing_position_row",
         "missing_field_name",
-        "unclosed_source_text",
+        "missing_quote_close",
         "invalid_cst_text",
       ],
     },
@@ -551,7 +563,7 @@ test("a closed missing symbol that can grow to EOF keeps the problems after it i
   const source =
     "===\nRows\n:cst\n===\nx\n---\n0:0 - 0:0 MISSING: \"x\" `open\n1\n:2 :\n3: 'y'";
   const reasons = [
-    "unclosed_source_text",
+    "missing_quote_close",
     "missing_position_separator",
     "missing_range_separator",
     "missing_end_position",
@@ -631,9 +643,11 @@ test("a printed symbol ends at its first spaced quote when no later quote closes
     );
   }
   const [unclosed] = cases('===\nT\n===\nx\n---\n(MISSING ""("x\n');
+  const symbol = unclosed.descendantsOfType("quoted_symbol")[0];
+  assert.equal(symbol?.text, '""("x');
   assert.equal(
-    unclosed.descendantsOfType("unclosed_quoted_symbol")[0]?.text,
-    '""("x',
+    symbol.descendantsOfType("missing_quote_close")[0]?.startIndex,
+    symbol.endIndex,
   );
 });
 
@@ -706,10 +720,10 @@ test("incomplete expected nodes retain their child, field and printed symbol con
     ['("a")', "s_expression", "invalid_syntax", "missing_node_type", ""],
     [
       '(MISSING "x',
-      "s_expression",
+      "quoted_symbol",
       "incomplete_syntax",
-      "unclosed_quoted_symbol",
-      '"x',
+      "missing_quote_close",
+      "",
     ],
   ]) {
     const [entry] = cases(`===\nExpected\n===\nx\n---\n${output}`);
@@ -834,6 +848,23 @@ test("ordinary node names and printed recovery symbols keep their spelling and f
   }
 });
 
+test("digits after UNEXPECTED are a code point unless a colon makes them a field name", () => {
+  for (const [output, type, text, field] of [
+    ["(UNEXPECTED 233)", "integer", "233"],
+    ["(UNEXPECTED 233 (a))", "integer", "233"],
+    ["(UNEXPECTED 2x)", "node_type", "2x"],
+    ["(MISSING 233)", "node_type", "233"],
+    ["(UNEXPECTED 233\n; note\n: (a))", undefined, undefined, "233"],
+  ]) {
+    const [entry] = cases(`===\nCharacters\n===\nx\n---\n${output}`);
+    const tree = entry.childForFieldName("expected");
+    assert.deepEqual(tree?.descendantsOfType("syntax_issue"), [], output);
+    const symbol = tree.childForFieldName("symbol");
+    assert.deepEqual([symbol?.type, symbol?.text], [type, text], output);
+    assert.equal(tree.descendantsOfType("field_name")[0]?.text, field, output);
+  }
+});
+
 test("a missing field value leaves the next field and the following case intact", () => {
   const [first, next] = cases(
     "===\nA\n===\nx\n---\n(r first: second: (ok))\n===\nB\n===\ny\n---\n(b)",
@@ -873,7 +904,7 @@ test("ordinary and missing CST symbols use distinct closing quote rules after ba
       [String.raw`"\""`, "`x`"],
       [String.raw`"\\"`, "`y`"],
       [undefined, "`z`"],
-      [undefined, undefined],
+      [String.raw`"\"`, undefined],
       [String.raw`"\"`, undefined],
     ],
   );
@@ -886,7 +917,7 @@ test("ordinary and missing CST symbols use distinct closing quote rules after ba
       ]),
     [
       ["invalid_cst_text", String.raw`'a\'b'`],
-      ["unclosed_quoted_symbol", String.raw`"\"`],
+      ["missing_quote_close", ""],
     ],
   );
 });
@@ -943,15 +974,20 @@ test("an unclosed missing symbol stops before the next coordinate or case and st
   ]) {
     const [entry, following] = cases(prefix + symbol + suffix);
     const [row, later] = entry.descendantsOfType("cst_entry");
-    const issue = row.childForFieldName("issue");
-    assert.ok(issue, suffix);
-    assert.equal(issue.firstNamedChild?.type, outcome, suffix);
-    assert.equal(issue.text, symbol);
+    const node = row.childForFieldName("node");
+    assert.equal(node?.text, symbol, suffix);
+    const issue = node.childForFieldName("issue");
+    assert.equal(issue?.firstNamedChild?.type, outcome, suffix);
+    assert.deepEqual(
+      [issue?.startIndex, issue?.endIndex],
+      [node.endIndex, node.endIndex],
+      suffix,
+    );
     assert.deepEqual(
       entry
         .descendantsOfType("syntax_issue")
         .map((n) => n.firstNamedChild?.firstNamedChild?.type),
-      ["unclosed_quoted_symbol", ...reasons],
+      ["missing_quote_close", ...reasons],
       suffix,
     );
     assert.equal(
@@ -1265,10 +1301,8 @@ test("a lone CR stays inside a physical line while CRLF terminates a damaged spe
     display.descendantsOfType("cst_entry");
   assert.equal(first.childForFieldName("node")?.text, "word");
   assert.equal(first.childForFieldName("text")?.text, "`a\rb`");
-  assert.equal(
-    damaged.descendantsOfType("unclosed_source_text")[0]?.text,
-    "`open",
-  );
+  assert.equal(damaged.childForFieldName("text")?.text, "`open");
+  assert.equal(damaged.descendantsOfType("missing_quote_close").length, 1);
   const missing = emptyField.descendantsOfType("missing_cst_node")[0];
   assert.ok(missing);
   assert.deepEqual(missing.startPosition, { row: 15, column: 12 });

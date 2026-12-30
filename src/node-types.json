@@ -508,15 +508,11 @@
           "named": true
         },
         {
+          "type": "missing_quote_close",
+          "named": true
+        },
+        {
           "type": "missing_range_separator",
-          "named": true
-        },
-        {
-          "type": "unclosed_quoted_symbol",
-          "named": true
-        },
-        {
-          "type": "unclosed_source_text",
           "named": true
         },
         {
@@ -666,15 +662,11 @@
           "named": true
         },
         {
+          "type": "missing_quote_close",
+          "named": true
+        },
+        {
           "type": "missing_range_separator",
-          "named": true
-        },
-        {
-          "type": "unclosed_quoted_symbol",
-          "named": true
-        },
-        {
-          "type": "unclosed_source_text",
           "named": true
         },
         {
@@ -832,6 +824,10 @@
         "multiple": false,
         "required": false,
         "types": [
+          {
+            "type": "integer",
+            "named": true
+          },
           {
             "type": "node_type",
             "named": true
@@ -1008,58 +1004,6 @@
     }
   },
   {
-    "type": "unclosed_quoted_symbol",
-    "named": true,
-    "fields": {
-      "issue": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "syntax_issue",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "text_fragment",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "unclosed_source_text",
-    "named": true,
-    "fields": {
-      "issue": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "syntax_issue",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "text_fragment",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "unexpected_attribute_text",
     "named": true,
     "fields": {
@@ -1194,6 +1138,10 @@
   },
   {
     "type": "missing_position_separator",
+    "named": true
+  },
+  {
+    "type": "missing_quote_close",
     "named": true
   },
   {

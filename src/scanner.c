@@ -11,14 +11,16 @@ enum {
   LINE_HEAD = 4,
   NO_MATCHING_DIVIDER = 8,
   PENDING_CHILD = 16,
-  PENDING_REST = 32
+  PENDING_REST = 32,
+  AFTER_COMMENT = 64
 };
 #define NONE UINT32_MAX
 #define BULLET 0x2022
 
+// Keep fields unused in expected output last to trim serialized state.
 typedef struct {
-  uint32_t flags, row, close_row, divider_row, next_row;
-  uint32_t last_name_row, first_pending_row, input_length, raw_left;
+  uint32_t flags, row, next_row, first_pending_row, raw_left;
+  uint32_t close_row, last_name_row, divider_row, input_length;
 } State;
 
 typedef struct {
@@ -457,7 +459,14 @@ span(State *state, TSLexer *lexer, uint32_t *length, enum Token token) {
 static bool spelling_part(State *state, TSLexer *lexer, const bool *valid) {
   bool quoted = valid[QUOTE] || valid[ESCAPE];
   if (!state->raw_left) return !quoted && emit(lexer, DAMAGED_END);
-  if (end_of_file(lexer)) return false;
+  bool eof = end_of_file(lexer);
+  bool line_end = eof || lexer->lookahead == '\n' || lexer->lookahead == '\r';
+  if (valid[INVALID_QUOTE_CLOSE] && state->raw_left == 1 && line_end) {
+    state->raw_left = 0;
+    bool incomplete = eof || (state->flags & PENDING_CHILD);
+    return emit(lexer, INVALID_QUOTE_CLOSE + incomplete);
+  }
+  if (eof) return false;
   int32_t first = advance(lexer);
   --state->raw_left;
   if (first == '\n') ++state->row;
@@ -467,7 +476,13 @@ static bool spelling_part(State *state, TSLexer *lexer, const bool *valid) {
   bool escape = valid[ESCAPE] && first == '\\';
   bool bad = undecodable(first);
   while (state->raw_left > (quoted ? 1u : 0u) && !end_of_file(lexer)) {
-    if (valid[ESCAPE] && !escape && lexer->lookahead == '\\') break;
+    if (
+      valid[ESCAPE] &&
+      !escape &&
+      lexer->lookahead == '\\' &&
+      state->raw_left > 2
+    )
+      break;
     int32_t c = advance(lexer);
     if (undecodable(c) != bad) break;
     if (c == '\n') ++state->row;
@@ -499,23 +514,12 @@ static bool column_follows(Reader *text) {
   return ascii_digit(c) || (damaged && (c == '-' || !word_ahead(text, true)));
 }
 
-static bool starts_comment_or_coordinate(TSLexer *lexer, bool cst) {
-  Reader text = {.lexer = lexer};
-  skip_gap(&text);
-  int32_t c = peek(&text);
+static bool starts_comment_or_coordinate(Reader *text, bool cst) {
+  skip_gap(text);
+  int32_t c = peek(text);
   if (!cst) return c == ';';
   return ascii_digit(c) ||
-    (c == ':' && (undecodable(text.last) || column_follows(&text)));
-}
-
-static bool comment(State *state, TSLexer *lexer) {
-  advance(lexer);
-  lexer->mark_end(lexer);
-  Reader text = {.lexer = lexer};
-  uint32_t length = line_tail(&text).length;
-  if (peek(&text) == '\n') take(&text);
-  skip_gap(&text);
-  return start(state, lexer, COMMENT, length);
+    (c == ':' && (undecodable(text->last) || column_follows(text)));
 }
 
 static bool header_text(State *state, TSLexer *lexer) {
@@ -558,8 +562,7 @@ static bool attribute_tail(State *state, TSLexer *lexer, const bool *valid) {
   );
 }
 
-static bool
-escaped_text(State *state, TSLexer *lexer, enum Token token, enum Token bad) {
+static bool escaped_text(State *state, TSLexer *lexer, enum Token token) {
   Reader text = {.lexer = lexer};
   int32_t quote = peek(&text);
   bool escaped = false, closed = false;
@@ -569,8 +572,7 @@ escaped_text(State *state, TSLexer *lexer, enum Token token, enum Token bad) {
     closed = text.last == quote && !escaped;
     escaped = text.last == '\\' && !escaped;
   }
-  if (!closed) token = issue_token(state, bad, at_eof(&text));
-  return start(state, lexer, token, line_length(&text));
+  return start(state, lexer, token, line_length(&text) + !closed);
 }
 
 static bool read_sibling(Siblings *text, int32_t c) {
@@ -619,12 +621,7 @@ static bool printed_symbol(State *state, TSLexer *lexer, bool unexpected) {
   }
   uint32_t length = end ? end : candidate;
   if (!length)
-    return start(
-      state,
-      lexer,
-      issue_token(state, INVALID_QUOTE, at_eof(&text)),
-      line_length(&text)
-    );
+    return start(state, lexer, PRINTED_QUOTE_START, line_length(&text) + 1);
   if (!end && !siblings.settled && at_eof(&text)) state->flags |= PENDING_REST;
   enum Token token =
     control && length == 4 ? CONTROL_QUOTE_START : PRINTED_QUOTE_START;
@@ -660,17 +657,12 @@ static bool missing_symbol(State *state, TSLexer *lexer) {
     if (at_eof(&text) || quote == '\'' || ++row == state->next_row) break;
     take(&text);
   } while (!starts_row(&text));
-  bool eof = at_eof(&text);
-  if (!closed) {
-    enum Token token = issue_token(state, INVALID_QUOTE, eof);
-    return start(state, lexer, token, line_end);
-  }
-  if (eof) state->flags |= PENDING_REST;
+  if (closed && at_eof(&text)) state->flags |= PENDING_REST;
   return start(
     state,
     lexer,
     quote == '\'' ? SINGLE_QUOTE_START : PRINTED_QUOTE_START,
-    closed
+    closed ? closed : line_end + 1
   );
 }
 
@@ -694,19 +686,42 @@ static void skip_layout_and_comments(Reader *text) {
   }
 }
 
+// Edits past the comment run must invalidate its first comment.
+static bool comment(State *state, TSLexer *lexer) {
+  advance(lexer);
+  lexer->mark_end(lexer);
+  Reader text = {.lexer = lexer};
+  uint32_t length = line_tail(&text).length;
+  if (!(state->flags & AFTER_COMMENT)) {
+    skip_layout_and_comments(&text);
+    skip_gap(&text);
+  }
+  state->flags |= AFTER_COMMENT;
+  return start(state, lexer, COMMENT, length);
+}
+
 static bool
 output_word(State *state, Reader *text, const bool *valid, bool cst) {
   TSLexer *lexer = text->lexer;
   int32_t word[sizeof("UNEXPECTED") - 1];
-  bool damaged = text->length;
+  bool damaged = text->length, number = valid[INTEGER];
   while (word_ahead(text, cst)) {
     if (text->length < sizeof(word) / sizeof(*word))
       word[text->length] = peek(text);
     take(text);
-    damaged |= undecodable(text->last);
+    bool bad = undecodable(text->last);
+    damaged |= bad;
+    number &= bad || ascii_digit(text->last);
   }
   uint32_t length = text->length;
   if (!damaged) lexer->mark_end(lexer);
+  if (number) {
+    skip_layout_and_comments(text);
+    if (peek(text) != ':') {
+      if (damaged) return start(state, lexer, DAMAGED_INTEGER, length);
+      return emit(lexer, INTEGER);
+    }
+  }
   bool type = valid[MISSING_NAME] || valid[UNEXPECTED_NAME];
   if (!cst && !type && !valid[PRINTED_QUOTE_START]) {
     skip_layout_and_comments(text);
@@ -887,7 +902,7 @@ static bool output_token(State *state, TSLexer *lexer, const bool *valid) {
     if (pending_text(state)) state->flags |= PENDING_CHILD;
     return punctuation(lexer, SEMICOLON);
   }
-  bool number = valid[INTEGER] && (line_head || !valid[CASE_END]);
+  bool number = cst && valid[INTEGER] && (line_head || !valid[CASE_END]);
   if (c == ':' && number && valid[INVALID_POSITION_ROW]) {
     enum Token issue = INVALID_FIELD_NAME;
     if (line_head || column_follows(&text)) issue = INVALID_POSITION_ROW;
@@ -899,20 +914,19 @@ static bool output_token(State *state, TSLexer *lexer, const bool *valid) {
   if (undecodable_ahead(&text))
     return undecodable_run(state, &text, valid, cst, number);
   if (number && ascii_digit(c)) return coordinate(state, &text);
+  bool source = c == '`' && valid[SOURCE_TEXT];
+  if ((quotation_mark(c) || source) && pending_text(state))
+    state->flags |= PENDING_CHILD;
   if (quotation_mark(c)) {
-    if (pending_text(state)) state->flags |= PENDING_CHILD;
     if (valid[PRINTED_QUOTE_START])
       return cst ? missing_symbol(state, lexer)
                  : printed_symbol(state, lexer, valid[CONTROL_QUOTE_START]);
     enum Token token = c == '\'' ? SINGLE_QUOTE_START : DOUBLE_QUOTE_START;
-    if (valid[token]) return escaped_text(state, lexer, token, INVALID_QUOTE);
+    if (valid[token]) return escaped_text(state, lexer, token);
   }
-  if (c == '`') {
-    if (valid[SOURCE_TEXT])
-      return escaped_text(state, lexer, SOURCE_TEXT, INVALID_SOURCE);
-    if (valid[INVALID_CST_NODE])
-      return emit(lexer, issue_token(state, INVALID_CST_NODE, false));
-  }
+  if (source) return escaped_text(state, lexer, SOURCE_TEXT);
+  if (c == '`' && valid[INVALID_CST_NODE])
+    return emit(lexer, issue_token(state, INVALID_CST_NODE, false));
   if (valid[WORD] && word_character(c, cst))
     return output_word(state, &text, valid, cst);
   if (valid[CST_TEXT] || (valid[OUTPUT_FRAGMENT] && c != '('))
@@ -921,14 +935,74 @@ static bool output_token(State *state, TSLexer *lexer, const bool *valid) {
   return missing_part(state, &text, valid, false, &part) && emit(lexer, part);
 }
 
-static bool line_break(State *state, TSLexer *lexer) {
-  advance(lexer);
-  ++state->row;
-  lexer->mark_end(lexer);
-  bool head = starts_comment_or_coordinate(lexer, state->flags & CST);
-  state->flags &= ~(uint32_t)LINE_HEAD;
-  if (head && state->row > state->divider_row) state->flags |= LINE_HEAD;
-  return emit(lexer, LAYOUT);
+// LAYOUT lets the parser reconsider the first token after comments.
+static bool output_lexeme(
+  State *state,
+  TSLexer *lexer,
+  const bool *valid,
+  bool line_start
+) {
+  if (line_start) {
+    bool cst = (state->flags & CST) != 0;
+    if (!cst && lexer->lookahead == ';') return comment(state, lexer);
+    bool after_comment = (state->flags & AFTER_COMMENT) != 0;
+    state->flags &= ~(uint32_t)(AFTER_COMMENT | LINE_HEAD);
+    Reader text = {.lexer = lexer};
+    if (starts_comment_or_coordinate(&text, cst)) state->flags |= LINE_HEAD;
+    if (after_comment || text.length || text.ahead) return emit(lexer, LAYOUT);
+  }
+  if (!output_token(state, lexer, valid)) return false;
+  if (state->row == state->first_pending_row) state->flags |= PENDING_REST;
+  if (lexer->result_symbol != DAMAGED_START)
+    state->flags &= ~(uint32_t)LINE_HEAD;
+  return true;
+}
+
+static bool skip_blanks(TSLexer *lexer) {
+  bool carriage_return = false;
+  for (;;) {
+    while (inline_space(lexer->lookahead) && lexer->lookahead != '\r')
+      lexer->advance(lexer, true);
+    lexer->mark_end(lexer);
+    if (lexer->lookahead != '\r') return carriage_return;
+    lexer->advance(lexer, true);
+    if (lexer->lookahead == '\n') return carriage_return;
+    carriage_return = true;
+  }
+}
+
+static bool lexeme(State *state, TSLexer *lexer, const bool *valid) {
+  Reader text = {.lexer = lexer};
+  enum Token part;
+  bool layout = skip_blanks(lexer), line_start = lexer->lookahead == '\n';
+  if (line_start) {
+    if (missing_part(state, &text, valid, false, &part))
+      return emit(lexer, part);
+    if (valid[LINE_END]) return emit(lexer, LINE_END);
+  }
+  while (lexer->lookahead == '\n') {
+    lexer->advance(lexer, true);
+    ++state->row;
+    if (valid[INPUT] && state->input_length) {
+      lexer->mark_end(lexer);
+      return span(state, lexer, &state->input_length, INPUT);
+    }
+    skip_blanks(lexer);
+  }
+  if (end_of_file(lexer) || state->row == state->next_row) {
+    if (missing_part(state, &text, valid, true, &part))
+      return emit(lexer, part);
+    if (valid[INCOMPLETE_HEADER_CLOSE])
+      return emit(lexer, INCOMPLETE_HEADER_CLOSE);
+    if (valid[LINE_END]) return emit(lexer, LINE_END);
+    if (!valid[CASE_END]) return false;
+    *state = (State){0};
+    return emit(lexer, CASE_END);
+  }
+  bool found = state->row > state->divider_row
+    ? output_lexeme(state, lexer, valid, line_start)
+    : case_token(state, lexer, valid);
+  return found || ((layout || line_start) && emit(lexer, LAYOUT));
 }
 
 static bool scan(State *state, TSLexer *lexer, const bool *valid) {
@@ -945,39 +1019,9 @@ static bool scan(State *state, TSLexer *lexer, const bool *valid) {
   if (valid[PREAMBLE] && state->raw_left)
     return span(state, lexer, &state->raw_left, PREAMBLE);
   if (valid[OPEN]) return open_case(state, lexer);
-  if (valid[INPUT] && state->input_length && state->row > state->close_row)
-    return span(state, lexer, &state->input_length, INPUT);
   if (valid[ATTRIBUTE_ARGUMENT] && !end_of_line(lexer))
     return attribute_argument(state, lexer);
-  while (inline_space(lexer->lookahead) && lexer->lookahead != '\r')
-    lexer->advance(lexer, true);
-  lexer->mark_end(lexer);
-  enum Token part;
-  Reader text = {.lexer = lexer};
-  if (end_of_file(lexer) || state->row == state->next_row) {
-    if (missing_part(state, &text, valid, true, &part))
-      return emit(lexer, part);
-    if (valid[INCOMPLETE_HEADER_CLOSE])
-      return emit(lexer, INCOMPLETE_HEADER_CLOSE);
-    if (valid[LINE_END]) return emit(lexer, LINE_END);
-    if (!valid[CASE_END]) return false;
-    *state = (State){0};
-    return emit(lexer, CASE_END);
-  }
-  bool carriage_return = lexer->lookahead == '\r';
-  if (carriage_return) advance(lexer);
-  if (lexer->lookahead == '\n') {
-    if (missing_part(state, &text, valid, false, &part))
-      return emit(lexer, part);
-    return valid[LINE_END] ? emit(lexer, LINE_END) : line_break(state, lexer);
-  }
-  if (carriage_return) return finish(lexer, LAYOUT);
-  if (state->row <= state->divider_row) return case_token(state, lexer, valid);
-  bool found = output_token(state, lexer, valid);
-  if (state->row == state->first_pending_row) state->flags |= PENDING_REST;
-  if (lexer->result_symbol != DAMAGED_START)
-    state->flags &= ~(uint32_t)LINE_HEAD;
-  return found;
+  return lexeme(state, lexer, valid);
 }
 
 void *tree_sitter_corpus_external_scanner_create(void) {
@@ -988,9 +1032,12 @@ void tree_sitter_corpus_external_scanner_destroy(void *payload) {
 }
 unsigned
 tree_sitter_corpus_external_scanner_serialize(void *payload, char *buffer) {
-  if (!payload || !memcmp(payload, &(State){0}, sizeof(State))) return 0;
-  memcpy(buffer, payload, sizeof(State));
-  return sizeof(State);
+  if (!payload) return 0;
+  const uint32_t *fields = payload;
+  unsigned count = sizeof(State) / sizeof(*fields);
+  while (count && !fields[count - 1]) --count;
+  memcpy(buffer, fields, count * sizeof(*fields));
+  return count * sizeof(*fields);
 }
 void tree_sitter_corpus_external_scanner_deserialize(
   void *payload,
@@ -998,8 +1045,8 @@ void tree_sitter_corpus_external_scanner_deserialize(
   unsigned length
 ) {
   if (!payload) return;
-  if (length == sizeof(State)) memcpy(payload, buffer, length);
-  else memset(payload, 0, sizeof(State));
+  *(State *)payload = (State){0};
+  if (length && length <= sizeof(State)) memcpy(payload, buffer, length);
 }
 bool tree_sitter_corpus_external_scanner_scan(
   void *payload,

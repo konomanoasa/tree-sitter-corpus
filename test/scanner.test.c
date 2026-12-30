@@ -87,13 +87,10 @@ static void restored_state_selects_the_same_divider_with_a_long_suffix(void) {
   expect(scanner, &input, START);
   expect(scanner, &input, OPEN);
   expect(scanner, &input, SPELLING);
-  expect(scanner, &input, LAYOUT);
   expect(scanner, &input, TEST_NAME_START);
   expect(scanner, &input, SPELLING);
-  expect(scanner, &input, LAYOUT);
   expect(scanner, &input, CLOSE);
   expect(scanner, &input, SPELLING);
-  expect(scanner, &input, LAYOUT);
 
   char saved[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   unsigned bytes =
@@ -107,7 +104,6 @@ static void restored_state_selects_the_same_divider_with_a_long_suffix(void) {
   expect(restored, &restored_input, INPUT);
   assert(input.pos == restored_input.pos);
   assert(strcmp(source + input.pos + 1 + 4 + strlen(suffix), "\n(r)") == 0);
-  expect(restored, &restored_input, LAYOUT);
   expect(restored, &restored_input, DIVIDER);
   expect(restored, &restored_input, SPELLING);
   assert(strcmp(source + restored_input.pos, "\n(r)") == 0);

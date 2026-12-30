@@ -74,7 +74,7 @@ test("the query captures the selected divider and leaves the three input lines u
 test("quoted text highlights escapes according to the output format and recovery marker", () => {
   const parser = createParser();
   const source =
-    '===\nT\n:cst\n===\nabc\n---\n0:0 - 0:3 "a\\nb"\n0:0 - 0:3 word `a\\`b`\n0:3 - 0:3 MISSING: "\\n"\n' +
+    '===\nT\n:cst\n===\nabc\n---\n0:0 - 0:3 "a\\nb"\n0:0 - 0:3 word `a\\`b`\n0:3 - 0:3 MISSING: "\\n"\n0:3 - 0:4 "c\\"d\n' +
     "===\nS\n===\nx\n---\n(r (MISSING \"\\n\") (UNEXPECTED '\\n'))";
   const query = new Parser.Query(Corpus, Corpus.HIGHLIGHTS_QUERY);
   const captures = query.captures(parser.parse(source).rootNode);
@@ -100,6 +100,10 @@ test("quoted text highlights escapes according to the output format and recovery
       ['"', "punctuation.delimiter"],
       ["\\n", "string"],
       ['"', "punctuation.delimiter"],
+      ['"', "punctuation.delimiter"],
+      ["c", "string"],
+      ['\\"', "string.escape"],
+      ["d", "string"],
       ['"', "punctuation.delimiter"],
       ["\\n", "string"],
       ['"', "punctuation.delimiter"],
