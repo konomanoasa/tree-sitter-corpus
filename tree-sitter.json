@@ -16,7 +16,7 @@
     }
   ],
   "metadata": {
-    "version": "0.5.1",
+    "version": "0.6.0",
     "description": "Tree-sitter grammar for Tree-sitter Corpus.",
     "license": "MIT",
     "links": {
